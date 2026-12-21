@@ -2,6 +2,8 @@
 
 Scannt einen Adressbereich mit nmap und zeigt aktive Hosts mit offenen Ports als Baum.
 Doppelklick auf einen Port öffnet die passende Verbindung:
+![NetScan](docs/screenshot.png)
+
 
 | Port / Dienst                         | Aktion                      |
 |---------------------------------------|-----------------------------|

@@ -27,7 +27,8 @@ jobs:
       - name: Version bestimmen
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; V="${V#.}"; else V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          if ! [[ "$V" =~ ^[0-9]+(\.[0-9]+){1,3}([-+].*)?$ ]]; then echo "::error::Tag muss wie v1.2.3 aussehen (gefunden: $V)"; exit 1; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           N=$(echo "$V" | grep -oE '^[0-9]+(\.[0-9]+){0,3}')
           sed -i "s/AssemblyVersion(\"0.0.0.0\")/AssemblyVersion(\"$N\")/; s/AssemblyFileVersion(\"0.0.0.0\")/AssemblyFileVersion(\"$N\")/; s/AssemblyInformationalVersion(\"0.0.0-dev\")/AssemblyInformationalVersion(\"$V\")/" AssemblyInfo.vb
