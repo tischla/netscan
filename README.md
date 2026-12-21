@@ -22,6 +22,18 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
 "Liste kopieren" legt eine Tabelle (Tab-getrennt) in die Zwischenablage, für Excel oder die Übergabedoku.
 "XML speichern" sichert das nmap-Ergebnis.
 
+## Weitere Funktionen
+- **Mehrere Bereiche:** durch Leerzeichen, `;` oder `, ` trennen, z. B. `10.1.1.0/24; 10.1.2.0/24`.
+- **Verlauf:** die letzten 30 Bereiche werden gespeichert und beim Tippen vorgeschlagen (Pfeil = Liste).
+- **Fortschrittsbalken:** Zieladressen werden vorab per `nmap -sL` gezählt (sendet keine Pakete).
+- **Erweitert:** nmap-Optionen, nmap-Pfad (ändern) und ausgeführter Befehl, standardmäßig ausgeblendet.
+- **Gerätetyp:** Icon + Spalte „Typ“, geschätzt aus MAC-Hersteller, Ports und Name (Heuristik in `DeviceTypes.vb`).
+- **Bericht:** HTML-Bericht im Browser, drucken oder als PDF speichern.
+
+## nmap finden
+Reihenfolge: eingestellter Pfad → PATH → `C:\Program Files (x86)\Nmap` → `C:\Program Files\Nmap`.
+Wird nichts gefunden, fragt NetScan: nmap.exe auswählen (wird gespeichert) oder Download-Seite öffnen.
+
 ## Voraussetzungen
 - nmap für Windows inkl. Npcap (der Zenmap-Installer bringt beides mit).
   nmap.exe wird im PATH bzw. unter `C:\Program Files (x86)\Nmap` gesucht, sonst fragt das Programm danach.
@@ -29,6 +41,7 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
   Bei einer älteren VS-Version in `NetScan.vbproj` `net10.0-windows` durch `net8.0-windows` ersetzen.
 
 ## Bauen
+- Ohne Visual Studio (.NET Framework 4.8, eine EXE): `./build.sh` (siehe Skript).
 - `NetScan.vbproj` in Visual Studio öffnen, F5.
 - Oder auf der Kommandozeile eine einzelne EXE erzeugen:
   `dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true`

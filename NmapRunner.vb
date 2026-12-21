@@ -158,6 +158,33 @@ Public NotInheritable Class NmapRunner
         Return ports = "" OrElse Regex.IsMatch(ports, "^[0-9TU:,\-]+$")
     End Function
 
+    ' Mehrere Bereiche: durch Leerzeichen, Zeilenumbruch, ";" oder ", " getrennt.
+    ' Ein Komma ohne Leerzeichen bleibt (nmap-Schreibweise 10.1.1.1,5,9).
+    Public Shared Function NormalizeTarget(target As String) As String
+        Dim t = If(target, "").Replace(";", " ")
+        t = Regex.Replace(t, ",\s+", " ")
+        t = Regex.Replace(t, "\s+", " ")
+        Return t.Trim().Trim(","c).Trim()
+    End Function
+
+    ' Anzahl der Zieladressen über "nmap -sL" (listet nur, sendet keine Pakete). 0 = unbekannt.
+    Public Shared Async Function CountTargetsAsync(nmapPath As String, target As String) As Task(Of Integer)
+        Try
+            Dim psi As New ProcessStartInfo(nmapPath, "-sL -n " & target) With {
+                .UseShellExecute = False, .CreateNoWindow = True,
+                .RedirectStandardOutput = True, .RedirectStandardError = True}
+            Using p = Process.Start(psi)
+                Dim errTask = p.StandardError.ReadToEndAsync()
+                Dim output = Await p.StandardOutput.ReadToEndAsync()
+                Await errTask
+                Dim m = Regex.Match(output, "Nmap done: (\d+) IP address")
+                If m.Success Then Return CInt(m.Groups(1).Value)
+            End Using
+        Catch
+        End Try
+        Return 0
+    End Function
+
     Public Shared Function TargetValid(target As String) As Boolean
         ' IPs, Bereiche (10.0.0.1-50), CIDR, Hostnamen, mehrere durch Leerzeichen
         Return target <> "" AndAlso Regex.IsMatch(target, "^[A-Za-z0-9\.\-/,:\s]+$")

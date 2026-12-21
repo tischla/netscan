@@ -8,6 +8,9 @@ Public Class LiveUpdate
     Public Property Vendor As String = ""
     Public Property Port As PortInfo
     Public Property Percent As String = ""
+    ' aus "Stats:"-Zeilen: fertige Hosts und Hosts in Bearbeitung (-1 = keine Angabe)
+    Public Property Completed As Integer = -1
+    Public Property Undergoing As Integer = -1
 End Class
 
 ''' <summary>Wertet die normale nmap-Ausgabe (mit -v) Zeile für Zeile aus.</summary>
@@ -15,6 +18,7 @@ Public Class NmapLiveParser
     Private currentIp As String = ""
 
     Private Shared ReadOnly RxPercent As New Regex("About ([\d\.]+)% done")
+    Private Shared ReadOnly RxStats As New Regex("(\d+) hosts completed \(\d+ up\), (\d+) undergoing")
     Private Shared ReadOnly RxDiscovered As New Regex("^Discovered open port (\d+)/(tcp|udp) on (\S+)")
     Private Shared ReadOnly RxReport As New Regex("^Nmap scan report for (?:(\S+) \(([^)]+)\)|(\S+))\s*$")
     Private Shared ReadOnly RxMac As New Regex("^MAC Address: ([0-9A-Fa-f:]{17})(?: \((.*)\))?")
@@ -29,6 +33,11 @@ Public Class NmapLiveParser
 
         Dim m = RxPercent.Match(line)
         If m.Success Then Return New LiveUpdate With {.Percent = m.Groups(1).Value}
+
+        m = RxStats.Match(line)
+        If m.Success Then
+            Return New LiveUpdate With {.Completed = CInt(m.Groups(1).Value), .Undergoing = CInt(m.Groups(2).Value)}
+        End If
 
         m = RxDiscovered.Match(line)
         If m.Success Then

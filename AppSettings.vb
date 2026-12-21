@@ -8,6 +8,18 @@ Public Class AppSettings
     Public Property ResolveDns As Boolean = False
     Public Property NetBios As Boolean = False
     Public Property ColumnWidths As String = ""
+    Public Property ShowAdvanced As Boolean = False
+    Public Property ReportTitle As String = ""
+    ' zuletzt gescannte Bereiche, neueste zuerst
+    Public Property History As New List(Of String)
+    Public Const MaxHistory As Integer = 30
+
+    Public Sub AddHistory(target As String)
+        If String.IsNullOrWhiteSpace(target) Then Return
+        History.RemoveAll(Function(x) String.Equals(x, target, StringComparison.OrdinalIgnoreCase))
+        History.Insert(0, target)
+        If History.Count > MaxHistory Then History.RemoveRange(MaxHistory, History.Count - MaxHistory)
+    End Sub
     Public Property NmapPath As String = ""
     Public Property SshUser As String = ""
 
@@ -34,6 +46,9 @@ Public Class AppSettings
                     Case "ResolveDns" : s.ResolveDns = (v = "1")
                     Case "NetBios" : s.NetBios = (v = "1")
                     Case "ColumnWidths" : s.ColumnWidths = v
+                    Case "ShowAdvanced" : s.ShowAdvanced = (v = "1")
+                    Case "ReportTitle" : s.ReportTitle = v
+                    Case "History" : s.History = v.Split({"|"c}, StringSplitOptions.RemoveEmptyEntries).ToList()
                     Case "NmapPath" : s.NmapPath = v
                     Case "SshUser" : s.SshUser = v
                 End Select
@@ -54,6 +69,9 @@ Public Class AppSettings
                 "ResolveDns=" & If(ResolveDns, "1", "0"),
                 "NetBios=" & If(NetBios, "1", "0"),
                 "ColumnWidths=" & ColumnWidths,
+                "ShowAdvanced=" & If(ShowAdvanced, "1", "0"),
+                "ReportTitle=" & ReportTitle,
+                "History=" & String.Join("|", History),
                 "NmapPath=" & NmapPath,
                 "SshUser=" & SshUser
             })

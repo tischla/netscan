@@ -44,9 +44,29 @@ Public Class HostList
         Columns.Add("MAC", 135)
         Columns.Add("Hersteller", 230)
         Columns.Add("Offene Ports / Link", 320)
+        Columns.Add("Typ", 140)
+        Dim dpi As Single = 96
+        Using g = CreateGraphics()
+            dpi = g.DpiX
+        End Using
+        SmallImageList = DeviceTypes.CreateImageList(Math.Max(16, CInt(16 * dpi / 96)))
     End Sub
 
+    ' Breite des Bereichs am Zeilenanfang, in dem ein Klick auf-/zuklappt (Icon + "+")
+    Private ReadOnly Property ToggleZone As Integer
+        Get
+            Return If(SmallImageList IsNot Nothing, SmallImageList.ImageSize.Width, 0) + 24
+        End Get
+    End Property
+
     ' ------------------------------------------------------------ Daten
+
+    ' Alle Hosts in Anzeigereihenfolge
+    Public ReadOnly Property Hosts As List(Of HostInfo)
+        Get
+            Return ordered.Select(Function(x) x.Host).ToList()
+        End Get
+    End Property
 
     Public Sub ClearHosts()
         Items.Clear()
@@ -58,7 +78,7 @@ Public Class HostList
     Public Sub RefreshHost(h As HostInfo)
         Dim e As Entry = Nothing
         If Not entries.TryGetValue(h.Ip, e) Then
-            e = New Entry With {.Host = h, .Item = New ListViewItem({"", "", "", "", ""}) With {.Tag = New Row With {.Host = h}}}
+            e = New Entry With {.Host = h, .Item = New ListViewItem({"", "", "", "", "", ""}) With {.Tag = New Row With {.Host = h}}}
             Dim pos = 0
             Dim key = h.SortKey
             While pos < ordered.Count AndAlso ordered(pos).Host.SortKey < key
@@ -71,7 +91,9 @@ Public Class HostList
         End If
 
         Dim glyph = If(h.Ports.Count = 0, GlyphNone, If(e.Expanded, GlyphOpen, GlyphClosed))
-        SetTexts(e.Item, glyph & h.Ip, h.Name, h.Mac, h.Vendor, h.PortList)
+        Dim kind = DeviceTypes.Classify(h)
+        SetTexts(e.Item, glyph & h.Ip, h.Name, h.Mac, h.Vendor, h.PortList, DeviceTypes.DisplayName(kind))
+        If e.Item.ImageKey <> kind.ToString() Then e.Item.ImageKey = kind.ToString()
         e.Item.ForeColor = If(h.Ports.Count = 0, Color.Gray, ForeColor)
 
         If e.Expanded AndAlso e.PortItems.Count <> h.Ports.Count Then
@@ -100,7 +122,7 @@ Public Class HostList
             Case PortAction.Telnet : link = "Telnet"
             Case Else : link = ""
         End Select
-        SetTexts(item, "        " & p.Port & "/" & p.Protocol, p.Service, "", "", link)
+        SetTexts(item, "        " & p.Port & "/" & p.Protocol, p.Service, "", "", link, "")
         item.ForeColor = If(p.Action <> PortAction.None, Color.MediumBlue, ForeColor)
         item.BackColor = PortBack
         item.Tag = New Row With {.Host = h, .Port = p}
@@ -112,7 +134,7 @@ Public Class HostList
         If e.Host.Ports.Count = 0 Then Return
         Dim idx = Items.IndexOf(e.Item) + 1
         For Each p In e.Host.Ports
-            Dim it As New ListViewItem({"", "", "", "", ""})
+            Dim it As New ListViewItem({"", "", "", "", "", ""})
             FillPortItem(it, e.Host, p)
             Items.Insert(idx, it)
             e.PortItems.Add(it)
@@ -167,7 +189,7 @@ Public Class HostList
         If e.Button <> MouseButtons.Left Then Return
         Dim r = RowAt(e.Location)
         ' Klick auf das +/– am Zeilenanfang klappt auf/zu
-        If r IsNot Nothing AndAlso r.Port Is Nothing AndAlso e.X < 22 Then Toggle(r.Host)
+        If r IsNot Nothing AndAlso r.Port Is Nothing AndAlso e.X < ToggleZone Then Toggle(r.Host)
     End Sub
 
     Protected Overrides Sub OnMouseDoubleClick(e As MouseEventArgs)
@@ -175,7 +197,7 @@ Public Class HostList
         Dim r = RowAt(e.Location)
         If r Is Nothing Then Return
         If r.Port Is Nothing Then
-            If e.X >= 22 Then Toggle(r.Host)
+            If e.X >= ToggleZone Then Toggle(r.Host)
         Else
             RaiseEvent PortActivated(r.Host, r.Port)
         End If

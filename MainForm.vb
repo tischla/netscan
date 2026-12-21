@@ -8,18 +8,33 @@ Imports System.Windows.Forms
 Public Class MainForm
     Inherits Form
 
-    Private ReadOnly txtTarget As New TextBox With {.Width = 230}
-    Private ReadOnly txtPorts As New TextBox With {.Width = 420}
-    Private ReadOnly txtExtra As New TextBox With {.Width = 230}
+    ' ------------------------------------------------------------ Steuerelemente
+
+    Private ReadOnly cboTarget As New ComboBox With {.Width = 380, .DropDownStyle = ComboBoxStyle.DropDown,
+                                                     .AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+                                                     .AutoCompleteSource = AutoCompleteSource.ListItems,
+                                                     .MaxDropDownItems = 15}
+    Private ReadOnly txtPorts As New TextBox With {.Width = 380}
     Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly btnScan As New Button With {.Text = "Scannen", .AutoSize = True}
     Private ReadOnly btnCancel As New Button With {.Text = "Abbrechen", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnCopy As New Button With {.Text = "Liste kopieren", .AutoSize = True, .Enabled = False}
+    Private ReadOnly btnReport As New Button With {.Text = "Bericht …", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnSaveXml As New Button With {.Text = "XML speichern …", .AutoSize = True, .Enabled = False}
+    Private ReadOnly chkAdvanced As New CheckBox With {.Text = "Erweitert", .AutoSize = True, .Appearance = Appearance.Button}
+
+    ' Erweitert-Bereich
+    Private ReadOnly pnlAdvanced As New TableLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .ColumnCount = 1,
+                                                               .Padding = New Padding(4, 0, 4, 2)}
+    Private ReadOnly txtExtra As New TextBox With {.Width = 300}
+    Private ReadOnly lblNmap As New Label With {.AutoSize = True, .Margin = New Padding(3, 7, 3, 0)}
+    Private ReadOnly btnNmapPath As New Button With {.Text = "Ändern …", .AutoSize = True}
     Private ReadOnly txtCmd As New TextBox With {.ReadOnly = True, .Dock = DockStyle.Fill}
+
     Private ReadOnly list As New HostList With {.Dock = DockStyle.Fill}
     Private ReadOnly lblStatus As New ToolStripStatusLabel With {.Spring = True, .TextAlign = ContentAlignment.MiddleLeft, .Text = "Bereit"}
+    Private ReadOnly progBar As New ToolStripProgressBar With {.Width = 220, .Maximum = 1000, .Visible = False}
     Private ReadOnly ctxMenu As New ContextMenuStrip()
     Private ReadOnly tips As New ToolTip()
 
@@ -27,38 +42,52 @@ Public Class MainForm
     Private cts As CancellationTokenSource
     Private lastXml As String = ""
     Private lastHosts As New List(Of HostInfo)
+    Private lastTarget As String = ""
+    Private lastCmd As String = ""
+    Private lastScanTime As DateTime
 
     Public Sub New()
         Text = "NetScan – nmap-Frontend"
-        Width = 1150
-        Height = 680
+        Width = 1200
+        Height = 720
         StartPosition = FormStartPosition.CenterScreen
+        Try
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)
+        Catch
+        End Try
 
         Dim row1 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 4, 4, 0)}
-        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), txtTarget, MkLabel("Ports:"), txtPorts})
+        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), cboTarget, MkLabel("Ports:"), txtPorts})
 
-        Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 0)}
-        row2.Controls.AddRange(New Control() {MkLabel("nmap-Optionen:"), txtExtra, chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnSaveXml})
+        Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
+        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced})
 
-        Dim row3 As New Panel With {.Dock = DockStyle.Top, .Height = 30, .Padding = New Padding(6, 3, 6, 3)}
-        row3.Controls.Add(txtCmd)
+        Dim advRow As New FlowLayoutPanel With {.AutoSize = True, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        advRow.Controls.AddRange(New Control() {MkLabel("nmap-Optionen:"), txtExtra, MkLabel("   nmap:"), lblNmap, btnNmapPath})
+        pnlAdvanced.Controls.Add(advRow, 0, 0)
+        Dim cmdRow As New Panel With {.Height = 26, .Dock = DockStyle.Fill, .Padding = New Padding(2, 2, 2, 2)}
+        cmdRow.Controls.Add(txtCmd)
+        pnlAdvanced.Controls.Add(cmdRow, 0, 1)
 
         Dim status As New StatusStrip()
         status.Items.Add(lblStatus)
+        status.Items.Add(progBar)
 
         ' Reihenfolge wichtig: Fill zuerst, oberste Zeile zuletzt
         Controls.Add(list)
         Controls.Add(status)
-        Controls.Add(row3)
+        Controls.Add(pnlAdvanced)
         Controls.Add(row2)
         Controls.Add(row1)
 
-        ' Enter in einem Eingabefeld startet den Scan (kein AcceptButton, damit Enter im Baum frei bleibt)
-        For Each tb In {txtTarget, txtPorts, txtExtra}
-            AddHandler tb.KeyDown, AddressOf OnInputKeyDown
+        For Each c As Control In New Control() {cboTarget, txtPorts, txtExtra}
+            AddHandler c.KeyDown, AddressOf OnInputKeyDown
         Next
 
-        tips.SetToolTip(txtTarget, "z. B. 10.1.1.0/24   oder   10.1.1.1-50   oder mehrere durch Leerzeichen")
+        tips.SetToolTip(cboTarget,
+            "z. B. 10.1.1.0/24   oder   10.1.1.1-50" & vbCrLf &
+            "Mehrere Bereiche mit Leerzeichen oder ; trennen: 10.1.1.0/24; 10.1.2.0/24" & vbCrLf &
+            "Frühere Bereiche werden beim Tippen vorgeschlagen (Liste über den Pfeil).")
         tips.SetToolTip(txtPorts, "TCP-Ports, Komma-getrennt, Bereiche mit -   (leer = nmap-Standard Top 1000)")
         tips.SetToolTip(txtExtra,
             "Zusätzliche nmap-Optionen (Host-Erkennung)" & vbCrLf &
@@ -72,19 +101,28 @@ Public Class MainForm
         tips.SetToolTip(chkNetBios,
             "Fragt NetBIOS (UDP 137) ab: liefert Name und MAC auch über VPN/Router," & vbCrLf &
             "aber nur von Windows-/Samba-Geräten. Im lokalen LAN kommt die MAC ohnehin per ARP.")
+        tips.SetToolTip(chkAdvanced, "nmap-Optionen, nmap-Pfad und ausgeführten Befehl ein-/ausblenden")
+        tips.SetToolTip(btnReport, "Druckbaren Bericht im Browser öffnen (Drucken oder als PDF speichern)")
         tips.SetToolTip(txtCmd, "Der ausgeführte nmap-Befehl – kann direkt in Zenmap/cmd verwendet werden")
 
-        txtTarget.Text = settings.Target
+        LoadHistory()
+        cboTarget.Text = settings.Target
         txtPorts.Text = settings.Ports
         txtExtra.Text = settings.Extra
         chkDns.Checked = settings.ResolveDns
         chkNetBios.Checked = settings.NetBios
+        chkAdvanced.Checked = settings.ShowAdvanced
+        pnlAdvanced.Visible = settings.ShowAdvanced
         list.ColumnWidths = settings.ColumnWidths
+        UpdateNmapLabel()
 
         AddHandler btnScan.Click, AddressOf OnScan
         AddHandler btnCancel.Click, Sub() cts?.Cancel()
         AddHandler btnCopy.Click, AddressOf OnCopy
+        AddHandler btnReport.Click, AddressOf OnReport
         AddHandler btnSaveXml.Click, AddressOf OnSaveXml
+        AddHandler chkAdvanced.CheckedChanged, Sub() pnlAdvanced.Visible = chkAdvanced.Checked
+        AddHandler btnNmapPath.Click, AddressOf OnChooseNmap
         AddHandler list.PortActivated, AddressOf Execute
         AddHandler list.MouseUp, AddressOf OnListMouseUp
         AddHandler list.KeyDown, AddressOf OnListKeyDown
@@ -93,6 +131,7 @@ Public Class MainForm
 
     Private Sub OnInputKeyDown(sender As Object, e As KeyEventArgs)
         If e.KeyCode = Keys.Enter Then
+            If sender Is cboTarget AndAlso cboTarget.DroppedDown Then Return
             e.SuppressKeyPress = True
             OnScan(sender, EventArgs.Empty)
         End If
@@ -107,22 +146,64 @@ Public Class MainForm
         Return New Label With {.Text = t, .AutoSize = True, .Margin = New Padding(3, 7, 3, 0)}
     End Function
 
+    Private Sub LoadHistory()
+        cboTarget.BeginUpdate()
+        cboTarget.Items.Clear()
+        For Each h In settings.History
+            cboTarget.Items.Add(h)
+        Next
+        cboTarget.EndUpdate()
+    End Sub
+
+    ' ------------------------------------------------------------ nmap finden
+
+    Private Sub UpdateNmapLabel()
+        Dim p = NmapRunner.FindNmap(settings.NmapPath)
+        lblNmap.Text = If(p <> "", p, "nicht gefunden")
+        lblNmap.ForeColor = If(p <> "", SystemColors.ControlText, Color.Firebrick)
+    End Sub
+
+    Private Sub OnChooseNmap(sender As Object, e As EventArgs)
+        Using dlg As New OpenFileDialog With {.Title = "nmap.exe auswählen", .Filter = "nmap.exe|nmap.exe|Programme|*.exe"}
+            If dlg.ShowDialog(Me) = DialogResult.OK Then settings.NmapPath = dlg.FileName
+        End Using
+        UpdateNmapLabel()
+    End Sub
+
+    ''' <summary>nmap suchen; wenn nicht gefunden: auswählen lassen oder Download-Seite öffnen.</summary>
+    Private Function EnsureNmap() As String
+        Dim p = NmapRunner.FindNmap(settings.NmapPath)
+        If p <> "" Then Return p
+        Dim r = MessageBox.Show(Me,
+            "nmap wurde nicht gefunden." & vbCrLf & vbCrLf &
+            "Gesucht wurde: eingestellter Pfad, PATH, C:\Program Files (x86)\Nmap, C:\Program Files\Nmap." & vbCrLf & vbCrLf &
+            "Ja = nmap.exe selbst auswählen" & vbCrLf &
+            "Nein = Download-Seite nmap.org öffnen (Installer bringt auch Npcap mit)",
+            Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
+        If r = DialogResult.Yes Then
+            OnChooseNmap(Me, EventArgs.Empty)
+            Return NmapRunner.FindNmap(settings.NmapPath)
+        ElseIf r = DialogResult.No Then
+            OpenShell("https://nmap.org/download.html#windows")
+        End If
+        Return ""
+    End Function
+
     ' ------------------------------------------------------------ Scan
+
+    Private totalTargets As Integer
+    Private statCompleted As Integer
+    Private statUndergoing As Integer
+    Private phasePercent As Double
+    Private overall As Double
 
     Private Async Sub OnScan(sender As Object, e As EventArgs)
         If cts IsNot Nothing Then Return ' läuft bereits
 
-        Dim nmap = NmapRunner.FindNmap(settings.NmapPath)
-        If nmap = "" Then
-            Using dlg As New OpenFileDialog With {.Title = "nmap.exe nicht gefunden – bitte auswählen",
-                                                 .Filter = "nmap.exe|nmap.exe|Programme|*.exe"}
-                If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
-                nmap = dlg.FileName
-                settings.NmapPath = nmap
-            End Using
-        End If
+        Dim nmap = EnsureNmap()
+        If nmap = "" Then Return
 
-        Dim target = txtTarget.Text.Trim()
+        Dim target = NmapRunner.NormalizeTarget(cboTarget.Text)
         Dim ports = txtPorts.Text.Replace(" ", "")
         If Not NmapRunner.TargetValid(target) Then
             MessageBox.Show(Me, "Bitte einen gültigen Bereich angeben, z. B. 10.1.1.0/24", Text)
@@ -133,35 +214,55 @@ Public Class MainForm
             Return
         End If
 
+        ' Verlauf (neueste zuerst)
+        settings.AddHistory(cboTarget.Text.Trim())
+        Dim typed = cboTarget.Text
+        LoadHistory()
+        cboTarget.Text = typed
+
         Dim xmlPath = Path.Combine(Path.GetTempPath(), $"netscan_{DateTime.Now:yyyyMMdd_HHmmss}.xml")
         Dim args = NmapRunner.BuildArguments(target, ports, txtExtra.Text.Trim(), xmlPath, chkNetBios.Checked)
         txtCmd.Text = $"""{nmap}"" {args}"
 
-        SetBusy(True)
         list.ClearHosts()
         live.Clear()
         lastHosts.Clear()
         lastXml = ""
-        scanPercent = ""
+        lastTarget = target
+        lastCmd = "nmap " & args
+        lastScanTime = DateTime.Now
         resolveNames = chkDns.Checked
         scanId += 1
         pendingNames = 0
         namesFound = 0
         scanSummary = ""
         scanHint = ""
+        statCompleted = 0
+        statUndergoing = 0
+        phasePercent = 0
+        overall = 0
         Dim parser As New NmapLiveParser()
         cts = New CancellationTokenSource()
+        SetBusy(True)
         Dim sw = Stopwatch.StartNew()
-        Dim prog As New Progress(Of String)(Sub(line) OnNmapLine(parser, line))
 
         Try
-            lblStatus.Text = "Scan läuft …"
+            lblStatus.Text = "Zieladressen werden ermittelt …"
+            progBar.Style = ProgressBarStyle.Marquee
+            totalTargets = Await NmapRunner.CountTargetsAsync(nmap, target)
+            If totalTargets > 0 Then
+                progBar.Style = ProgressBarStyle.Continuous
+                progBar.Value = 0
+            End If
+            UpdateStatus()
+
+            Dim prog As New Progress(Of String)(Sub(line) OnNmapLine(parser, line))
             Dim res = Await NmapRunner.RunAsync(nmap, args, prog, cts.Token)
             sw.Stop()
             Await Task.Delay(150) ' letzte Live-Meldungen abarbeiten lassen
 
             If res.Cancelled Then
-                lastHosts = live.Values.OrderBy(Function(x) x.SortKey).ToList()
+                lastHosts = list.Hosts
                 scanSummary = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden"
                 Return
             End If
@@ -177,7 +278,7 @@ Public Class MainForm
                 MergeHost(h)
             Next
             lastXml = xmlPath
-            lastHosts = live.Values.OrderBy(Function(x) x.SortKey).ToList()
+            lastHosts = list.Hosts
             scanSummary = $"Scan fertig: {lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
             If res.StdErr.Trim() <> "" Then
                 scanHint = "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
@@ -197,23 +298,35 @@ Public Class MainForm
         btnScan.Enabled = Not busy
         btnCancel.Enabled = busy
         btnCopy.Enabled = Not busy AndAlso lastHosts.Count > 0
+        btnReport.Enabled = Not busy AndAlso lastHosts.Count > 0
         btnSaveXml.Enabled = Not busy AndAlso lastXml <> ""
+        progBar.Visible = busy
     End Sub
 
-    ' ------------------------------------------------------------ Live-Baum
+    ' ------------------------------------------------------------ Live-Daten
 
     Private ReadOnly live As New Dictionary(Of String, HostInfo)
-    Private scanPercent As String = ""
     Private resolveNames As Boolean
     Private scanId As Integer
     Private ReadOnly dnsLimit As New SemaphoreSlim(16)
+    Private pendingNames As Integer
+    Private namesFound As Integer
+    Private scanSummary As String = ""
+    Private scanHint As String = ""
 
     Private Sub OnNmapLine(parser As NmapLiveParser, line As String)
         Dim u = parser.Parse(line)
         If u Is Nothing Then Return
+        If u.Completed >= 0 Then
+            statCompleted = u.Completed
+            statUndergoing = u.Undergoing
+            phasePercent = 0
+            UpdateProgress()
+            Return
+        End If
         If u.Percent <> "" Then
-            scanPercent = u.Percent
-            UpdateStatus()
+            Double.TryParse(u.Percent, Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, phasePercent)
+            UpdateProgress()
             Return
         End If
         Dim h As New HostInfo With {.Ip = u.Ip, .Hostname = u.Hostname, .Mac = u.Mac, .Vendor = u.Vendor}
@@ -222,16 +335,24 @@ Public Class MainForm
         UpdateStatus()
     End Sub
 
-    Private pendingNames As Integer
-    Private namesFound As Integer
-    Private scanSummary As String = ""
-    Private scanHint As String = ""
+    ''' <summary>Gesamtfortschritt: fertige Hosts + Anteil der laufenden Phase, bezogen auf alle Zieladressen.</summary>
+    Private Sub UpdateProgress()
+        If totalTargets > 0 Then
+            Dim v = (statCompleted + statUndergoing * phasePercent / 100.0) / totalTargets
+            overall = Math.Max(overall, Math.Min(1.0, v)) ' nie rückwärts
+            progBar.Value = CInt(overall * progBar.Maximum)
+        Else
+            overall = phasePercent / 100.0
+        End If
+        UpdateStatus()
+    End Sub
 
     ''' <summary>Statuszeile: Scan-Fortschritt bzw. Ergebnis, dazu Stand der Namensauflösung.</summary>
     Private Sub UpdateStatus()
         Dim t As String
         If cts IsNot Nothing Then
-            t = "Scan läuft … " & If(scanPercent <> "", scanPercent & " %  –  ", "") & live.Count & " Hosts gefunden"
+            t = "Scan läuft … " & If(overall > 0, (overall * 100).ToString("0") & " %  –  ", "") & live.Count & " Hosts gefunden"
+            If totalTargets > 0 Then t &= $" ({totalTargets} Adressen)"
         ElseIf scanSummary <> "" Then
             t = scanSummary
         Else
@@ -414,13 +535,29 @@ Public Class MainForm
 
     Private Sub OnCopy(sender As Object, e As EventArgs)
         Dim sb As New StringBuilder()
-        sb.AppendLine("IP" & vbTab & "Name" & vbTab & "MAC" & vbTab & "Hersteller" & vbTab & "Offene Ports")
+        sb.AppendLine("IP" & vbTab & "Typ" & vbTab & "Name" & vbTab & "MAC" & vbTab & "Hersteller" & vbTab & "Offene Ports")
         For Each h In lastHosts
-            sb.AppendLine(String.Join(vbTab, h.Ip, h.Name, h.Mac, h.Vendor,
+            sb.AppendLine(String.Join(vbTab, h.Ip, DeviceTypes.DisplayName(DeviceTypes.Classify(h)), h.Name, h.Mac, h.Vendor,
                                       String.Join(", ", h.Ports.Select(Function(p) $"{p.Port} {p.Service}".Trim()))))
         Next
         Clipboard.SetText(sb.ToString())
         lblStatus.Text = $"{lastHosts.Count} Zeilen in die Zwischenablage kopiert (für Excel/Doku)."
+    End Sub
+
+    Private Sub OnReport(sender As Object, e As EventArgs)
+        If lastHosts.Count = 0 Then Return
+        Dim title = AskText("Überschrift für den Bericht (z. B. Kunde / Anlage):", "Bericht", settings.ReportTitle)
+        If title Is Nothing Then Return
+        settings.ReportTitle = title.Trim()
+        Try
+            Dim html = ReportBuilder.Build(settings.ReportTitle, lastTarget, lastCmd, lastScanTime, lastHosts)
+            Dim file = Path.Combine(Path.GetTempPath(), $"NetScan_Bericht_{lastScanTime:yyyyMMdd_HHmm}.html")
+            IO.File.WriteAllText(file, html, New UTF8Encoding(True))
+            OpenShell(file)
+            lblStatus.Text = "Bericht im Browser geöffnet: " & file
+        Catch ex As Exception
+            MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
+        End Try
     End Sub
 
     Private Sub OnSaveXml(sender As Object, e As EventArgs)
@@ -432,11 +569,12 @@ Public Class MainForm
 
     Private Sub MainForm_FormClosing(sender As Object, e As FormClosingEventArgs)
         cts?.Cancel()
-        settings.Target = txtTarget.Text.Trim()
+        settings.Target = cboTarget.Text.Trim()
         settings.Ports = txtPorts.Text.Trim()
         settings.Extra = txtExtra.Text.Trim()
         settings.ResolveDns = chkDns.Checked
         settings.NetBios = chkNetBios.Checked
+        settings.ShowAdvanced = chkAdvanced.Checked
         settings.ColumnWidths = list.ColumnWidths
         settings.Save()
     End Sub
