@@ -57,7 +57,7 @@ Public Class MainForm
     Private lastScanTime As DateTime
 
     Public Sub New()
-        Text = "NetScan – nmap-Frontend"
+        Text = "NetScan " & Application.ProductVersion & " – nmap-Frontend"
         Width = 1200
         Height = 720
         StartPosition = FormStartPosition.CenterScreen

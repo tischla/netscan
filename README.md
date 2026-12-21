@@ -73,3 +73,12 @@ Einstellungen (letzter Bereich, Ports, Optionen, SSH-Benutzer) liegen in `%APPDA
 
 ## Signieren / automatischer Build
 Siehe [SIGNING.md](SIGNING.md).
+
+## Installation
+Im Release liegen zwei Varianten:
+- **NetScan-Setup-x.y.z.exe** – Installer: Startmenü-Eintrag, optional Desktop-Symbol, Deinstallation über
+  *Einstellungen → Apps*. Ohne Adminrechte installierbar (nur für den aktuellen Benutzer) oder für alle Benutzer.
+  Stille Installation, z. B. für Softwareverteilung: `NetScan-Setup-x.y.z.exe /VERYSILENT /ALLUSERS /TASKS=desktopicon`
+- **NetScan-x.y.z-portable.zip** – nur die EXE, ohne Installation.
+
+Neues Release: `git tag v1.0.0 && git push origin v1.0.0` – der Workflow baut EXE und Setup und legt das Release an.
