@@ -144,6 +144,10 @@ Public Class MainForm
         scanPercent = ""
         resolveNames = chkDns.Checked
         scanId += 1
+        pendingNames = 0
+        namesFound = 0
+        scanSummary = ""
+        scanHint = ""
         Dim parser As New NmapLiveParser()
         cts = New CancellationTokenSource()
         Dim sw = Stopwatch.StartNew()
@@ -157,7 +161,7 @@ Public Class MainForm
 
             If res.Cancelled Then
                 lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
-                lblStatus.Text = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden."
+                scanSummary = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden"
                 Return
             End If
             If Not File.Exists(xmlPath) OrElse New FileInfo(xmlPath).Length = 0 Then
@@ -174,9 +178,9 @@ Public Class MainForm
             lastXml = xmlPath
             lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
             RefreshTexts()
-            lblStatus.Text = $"{lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
+            scanSummary = $"Scan fertig: {lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
             If res.StdErr.Trim() <> "" Then
-                lblStatus.Text &= "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
+                scanHint = "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
             End If
         Catch ex As Exception
             lblStatus.Text = "Fehler."
@@ -185,6 +189,7 @@ Public Class MainForm
             cts.Dispose()
             cts = Nothing
             SetBusy(False)
+            If scanSummary <> "" Then UpdateStatus()
         End Try
     End Sub
 
@@ -223,9 +228,29 @@ Public Class MainForm
         UpdateStatus()
     End Sub
 
+    Private pendingNames As Integer
+    Private namesFound As Integer
+    Private scanSummary As String = ""
+    Private scanHint As String = ""
+
+    ''' <summary>Statuszeile: Scan-Fortschritt bzw. Ergebnis, dazu Stand der Namensauflösung.</summary>
     Private Sub UpdateStatus()
-        If cts Is Nothing Then Return
-        lblStatus.Text = "Scan läuft … " & If(scanPercent <> "", scanPercent & " %  –  ", "") & live.Count & " Hosts gefunden"
+        Dim t As String
+        If cts IsNot Nothing Then
+            t = "Scan läuft … " & If(scanPercent <> "", scanPercent & " %  –  ", "") & live.Count & " Hosts gefunden"
+        ElseIf scanSummary <> "" Then
+            t = scanSummary
+        Else
+            Return
+        End If
+        If resolveNames AndAlso live.Count > 0 Then
+            If pendingNames > 0 Then
+                t &= $"  –  Namensauflösung läuft … ({pendingNames} offen)"
+            ElseIf cts Is Nothing Then
+                t &= $"  –  Namensauflösung fertig: {namesFound} von {live.Count} Namen gefunden"
+            End If
+        End If
+        lblStatus.Text = t & scanHint
     End Sub
 
     ''' <summary>Host anlegen oder ergänzen; Baum-Knoten sortiert einfügen.</summary>
@@ -241,7 +266,10 @@ Public Class MainForm
             End While
             tree.Nodes.Insert(idx, e.Node)
             live(src.Ip) = e
-            If resolveNames Then ResolveName(e.Host, scanId)
+            If resolveNames Then
+                pendingNames += 1
+                ResolveName(e.Host, scanId)
+            End If
         End If
 
         Dim h = e.Host
@@ -297,6 +325,7 @@ Public Class MainForm
     ''' nmap fragt selbst nur die DNS-Server direkt ab und findet im LAN daher oft nichts.
     ''' </summary>
     Private Async Sub ResolveName(h As HostInfo, forScan As Integer)
+        Dim found = False
         Await dnsLimit.WaitAsync()
         Try
             Dim lookup = Net.Dns.GetHostEntryAsync(Net.IPAddress.Parse(h.Ip))
@@ -306,11 +335,17 @@ Public Class MainForm
             If String.IsNullOrEmpty(name) OrElse name = h.Ip Then Return
             If forScan <> scanId Then Return ' inzwischen neuer Scan gestartet
             h.Hostname = name
+            found = True
             RefreshTexts()
         Catch
             ' kein Name gefunden
         Finally
             dnsLimit.Release()
+            If forScan = scanId Then
+                pendingNames -= 1
+                If found Then namesFound += 1
+                UpdateStatus()
+            End If
         End Try
     End Sub
 
