@@ -1,9 +1,12 @@
 # NetScan – kleines nmap-Frontend für Inbetriebnahmen
 
-Scannt einen Adressbereich mit nmap und zeigt aktive Hosts mit offenen Ports als Baum.
-Doppelklick auf einen Port öffnet die passende Verbindung:
+Scannt einen Adressbereich mit nmap und zeigt aktive Hosts mit offenen Ports in einer aufklappbaren Liste.
+
 ![NetScan](docs/screenshot.png)
 
+**Download:** [neueste Version (Setup oder portable ZIP)](https://github.com/tischla/netscan/releases/latest)
+
+Doppelklick auf einen Port öffnet die passende Verbindung:
 
 | Port / Dienst                         | Aktion                      |
 |---------------------------------------|-----------------------------|
