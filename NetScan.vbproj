@@ -16,6 +16,7 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Version>1.0.0</Version>
+    <ApplicationIcon>NetScan.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

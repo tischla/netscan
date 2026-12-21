@@ -3,6 +3,7 @@
 M=${MONO_REF:-/usr/lib/mono/4.8-api}
 VBC=$(ls -d /usr/lib/dotnet/sdk/*/Roslyn/bincore/vbc.dll 2>/dev/null | tail -1)
 OUT=${1:-bin/net48}
+ICON=${ICON:-NetScan.ico}
 mkdir -p "$OUT"
 dotnet "$VBC" -nologo -noconfig -nostdlib -target:winexe -out:"$OUT/NetScan.exe" -optimize+ \
  -optionstrict+ -optioninfer+ -optionexplicit+ -langversion:latest -nowarn:42351 \
