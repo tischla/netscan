@@ -28,6 +28,9 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
 - **Fortschrittsbalken:** Zieladressen werden vorab per `nmap -sL` gezählt (sendet keine Pakete).
 - **Erweitert:** nmap-Optionen, nmap-Pfad (ändern) und ausgeführter Befehl, standardmäßig ausgeblendet.
 - **Gerätetyp:** Icon + Spalte „Typ“, geschätzt aus MAC-Hersteller, Ports und Name (Heuristik in `DeviceTypes.vb`).
+- **Sortieren:** Klick auf einen Spaltenkopf (nochmal = umgekehrt). IP und MAC werden numerisch sortiert.
+- **Filter (Strg+F):** blendet alles aus, was nicht passt (IP, Name, MAC, Hersteller, Typ, Port, Dienst);
+  mehrere Begriffe = alle müssen passen; Esc leert. Kopieren und Bericht nehmen die gefilterte Liste.
 - **Bericht:** HTML-Bericht im Browser, drucken oder als PDF speichern.
 
 ## nmap finden

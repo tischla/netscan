@@ -4,6 +4,8 @@ Imports System.Windows.Forms
 ''' <summary>
 ''' ListView in Detailansicht mit verschiebbaren Spalten. Jeder Host ist eine Zeile;
 ''' seine offenen Ports lassen sich darunter auf- und zuklappen (wie ein Baum).
+''' Sortierbar per Klick auf den Spaltenkopf, filterbar über FilterText.
+''' Die erste Spalte wird selbst gezeichnet: [+] [Icon] IP.
 ''' </summary>
 Public Class HostList
     Inherits ListView
@@ -16,21 +18,34 @@ Public Class HostList
 
     Private Class Entry
         Public Host As HostInfo
-        Public Item As ListViewItem
+        Public Kind As DeviceKind
         Public Expanded As Boolean
-        Public ReadOnly PortItems As New List(Of ListViewItem)
     End Class
 
-    Private ReadOnly entries As New Dictionary(Of String, Entry)
-    Private ReadOnly ordered As New List(Of Entry)
+    Public Enum Col
+        Address = 0
+        Name = 1
+        Mac = 2
+        Vendor = 3
+        Ports = 4
+        Kind = 5
+    End Enum
 
-    Private Const GlyphOpen As String = "–  "
-    Private Const GlyphClosed As String = "+  "
-    Private Const GlyphNone As String = "    "
+    Private Shared ReadOnly ColumnTitles As String() = {"Adresse / Port", "Name / Dienst", "MAC", "Hersteller", "Offene Ports / Link", "Typ"}
+    Private Shared ReadOnly DefaultWidths As Integer() = {170, 200, 135, 230, 300, 140}
     Private Shared ReadOnly PortBack As Color = Color.FromArgb(246, 248, 252)
+
+    Private ReadOnly entries As New Dictionary(Of String, Entry)
+    Private ordered As New List(Of Entry)          ' alle Hosts, sortiert
+    Private sortCol As Col = Col.Address
+    Private sortAsc As Boolean = True
+    Private filterTerms As String() = {}
+    Private hoverItem As ListViewItem
 
     ''' <summary>Doppelklick oder Enter auf eine Port-Zeile.</summary>
     Public Event PortActivated(host As HostInfo, port As PortInfo)
+    ''' <summary>Anzahl sichtbarer Hosts hat sich geändert (Filter/neue Hosts).</summary>
+    Public Event VisibleCountChanged(visible As Integer, total As Integer)
 
     Public Sub New()
         View = View.Details
@@ -39,32 +54,45 @@ Public Class HostList
         MultiSelect = False
         GridLines = True
         DoubleBuffered = True
-        Columns.Add("Adresse / Port", 150)
-        Columns.Add("Name / Dienst", 200)
-        Columns.Add("MAC", 135)
-        Columns.Add("Hersteller", 230)
-        Columns.Add("Offene Ports / Link", 320)
-        Columns.Add("Typ", 140)
+        OwnerDraw = True
+        For i = 0 To ColumnTitles.Length - 1
+            Columns.Add(ColumnTitles(i), DefaultWidths(i))
+        Next
         Dim dpi As Single = 96
         Using g = CreateGraphics()
             dpi = g.DpiX
         End Using
+        ' Die ImageList legt auch die Zeilenhöhe fest
         SmallImageList = DeviceTypes.CreateImageList(Math.Max(16, CInt(16 * dpi / 96)))
+        UpdateHeaders()
     End Sub
 
-    ' Breite des Bereichs am Zeilenanfang, in dem ein Klick auf-/zuklappt (Icon + "+")
+    Private ReadOnly Property IconSize As Integer
+        Get
+            Return SmallImageList.ImageSize.Width
+        End Get
+    End Property
+
+    Private Const GlyphWidth As Integer = 18
+
+    ' Bereich am Zeilenanfang, in dem ein Klick auf-/zuklappt (+ und Icon)
     Private ReadOnly Property ToggleZone As Integer
         Get
-            Return If(SmallImageList IsNot Nothing, SmallImageList.ImageSize.Width, 0) + 24
+            Return GlyphWidth + IconSize + 4
         End Get
     End Property
 
     ' ------------------------------------------------------------ Daten
 
-    ' Alle Hosts in Anzeigereihenfolge
     Public ReadOnly Property Hosts As List(Of HostInfo)
         Get
             Return ordered.Select(Function(x) x.Host).ToList()
+        End Get
+    End Property
+
+    Public ReadOnly Property VisibleHosts As List(Of HostInfo)
+        Get
+            Return ordered.Where(AddressOf IsVisible).Select(Function(x) x.Host).ToList()
         End Get
     End Property
 
@@ -72,45 +100,140 @@ Public Class HostList
         Items.Clear()
         entries.Clear()
         ordered.Clear()
+        RaiseEvent VisibleCountChanged(0, 0)
     End Sub
 
-    ''' <summary>Host-Zeile anlegen bzw. aktualisieren (inkl. Port-Zeilen, wenn aufgeklappt).</summary>
+    ''' <summary>Host neu aufnehmen bzw. nach Änderungen aktualisieren.</summary>
     Public Sub RefreshHost(h As HostInfo)
         Dim e As Entry = Nothing
-        If Not entries.TryGetValue(h.Ip, e) Then
-            e = New Entry With {.Host = h, .Item = New ListViewItem({"", "", "", "", "", ""}) With {.Tag = New Row With {.Host = h}}}
+        Dim isNew = Not entries.TryGetValue(h.Ip, e)
+        If isNew Then
+            e = New Entry With {.Host = h}
+            entries(h.Ip) = e
+        End If
+        e.Kind = DeviceTypes.Classify(h)
+
+        If isNew Then
             Dim pos = 0
-            Dim key = h.SortKey
-            While pos < ordered.Count AndAlso ordered(pos).Host.SortKey < key
+            While pos < ordered.Count AndAlso Compare(ordered(pos), e) <= 0
                 pos += 1
             End While
-            Dim insertAt = If(pos < ordered.Count, Items.IndexOf(ordered(pos).Item), Items.Count)
             ordered.Insert(pos, e)
-            entries(h.Ip) = e
-            Items.Insert(insertAt, e.Item)
+            If IsVisible(e) Then Rebuild() Else RaiseCount()
+            Return
         End If
 
-        Dim glyph = If(h.Ports.Count = 0, GlyphNone, If(e.Expanded, GlyphOpen, GlyphClosed))
-        Dim kind = DeviceTypes.Classify(h)
-        SetTexts(e.Item, glyph & h.Ip, h.Name, h.Mac, h.Vendor, h.PortList, DeviceTypes.DisplayName(kind))
-        If e.Item.ImageKey <> kind.ToString() Then e.Item.ImageKey = kind.ToString()
-        e.Item.ForeColor = If(h.Ports.Count = 0, Color.Gray, ForeColor)
+        ' Reihenfolge noch korrekt? Sonst neu sortieren.
+        Dim idx = ordered.IndexOf(e)
+        Dim outOfOrder = (idx > 0 AndAlso Compare(ordered(idx - 1), e) > 0) OrElse
+                         (idx < ordered.Count - 1 AndAlso Compare(e, ordered(idx + 1)) > 0)
+        If outOfOrder Then ordered = ordered.OrderBy(Function(x) x, New EntryComparer(Me)).ToList()
 
-        If e.Expanded AndAlso e.PortItems.Count <> h.Ports.Count Then
-            Collapse(e)
-            Expand(e)
-        ElseIf e.Expanded Then
-            For i = 0 To h.Ports.Count - 1
-                FillPortItem(e.PortItems(i), h, h.Ports(i))
-            Next
+        Dim item = FindHostItem(h)
+        Dim shouldShow = IsVisible(e)
+        If outOfOrder OrElse (item IsNot Nothing) <> shouldShow Then
+            Rebuild()
+        ElseIf item IsNot Nothing Then
+            FillHostItem(item, e)
+            If e.Expanded Then
+                ' Port-Zeilen auffrischen (Anzahl kann sich geändert haben)
+                Dim first = item.Index + 1
+                Dim existing = 0
+                While first + existing < Items.Count
+                    Dim pr = DirectCast(Items(first + existing).Tag, Row)
+                    If pr.Port Is Nothing OrElse pr.Host IsNot h Then Exit While
+                    existing += 1
+                End While
+                If existing <> h.Ports.Count Then
+                    Rebuild()
+                Else
+                    For k = 0 To h.Ports.Count - 1
+                        FillPortItem(Items(first + k), h, h.Ports(k))
+                    Next
+                End If
+            End If
         End If
     End Sub
 
-    Private Shared Sub SetTexts(item As ListViewItem, ParamArray texts As String())
-        For i = 0 To texts.Length - 1
-            Dim t = If(texts(i), "")
-            If item.SubItems(i).Text <> t Then item.SubItems(i).Text = t
+    Private Function FindHostItem(h As HostInfo) As ListViewItem
+        For Each it As ListViewItem In Items
+            Dim r = DirectCast(it.Tag, Row)
+            If r.Host Is h AndAlso r.Port Is Nothing Then Return it
         Next
+        Return Nothing
+    End Function
+
+    ''' <summary>Liste komplett neu aufbauen; Auswahl und Scrollposition bleiben erhalten.</summary>
+    Private Sub Rebuild(Optional keepScroll As Boolean = True)
+        Dim selRow = SelectedRow
+        ' Nur merken, wenn tatsächlich gescrollt wurde – sonst bleibt die Liste oben
+        Dim topRow = If(keepScroll AndAlso TopItem IsNot Nothing AndAlso TopItem.Index > 0, TryCast(TopItem.Tag, Row), Nothing)
+
+        BeginUpdate()
+        Items.Clear()
+        Dim rows As New List(Of ListViewItem)
+        For Each e In ordered
+            If Not IsVisible(e) Then Continue For
+            Dim hi = NewItem()
+            FillHostItem(hi, e)
+            rows.Add(hi)
+            If e.Expanded Then
+                For Each p In e.Host.Ports
+                    Dim pi = NewItem()
+                    FillPortItem(pi, e.Host, p)
+                    rows.Add(pi)
+                Next
+            End If
+        Next
+        Items.AddRange(rows.ToArray())
+
+        If selRow IsNot Nothing Then
+            Dim it = FindRowItem(selRow)
+            If it IsNot Nothing Then
+                it.Selected = True
+                it.Focused = True
+            End If
+        End If
+        EndUpdate()
+        If topRow IsNot Nothing Then
+            ' Scrollposition bei Live-Aktualisierung beibehalten
+            Dim it = FindRowItem(topRow)
+            If it IsNot Nothing AndAlso it.Index > 0 Then
+                Try
+                    TopItem = it
+                Catch
+                End Try
+            End If
+        ElseIf SelectedItems.Count > 0 Then
+            ' nach Sortieren/Filtern: Auswahl sichtbar halten
+            SelectedItems(0).EnsureVisible()
+        End If
+        RaiseCount()
+    End Sub
+
+    Private Sub RaiseCount()
+        RaiseEvent VisibleCountChanged(ordered.Where(AddressOf IsVisible).Count(), ordered.Count)
+    End Sub
+
+    Private Function FindRowItem(r As Row) As ListViewItem
+        For Each it As ListViewItem In Items
+            Dim x = DirectCast(it.Tag, Row)
+            If x.Host Is r.Host AndAlso x.Port Is r.Port Then Return it
+        Next
+        Return Nothing
+    End Function
+
+    Private Shared Function NewItem() As ListViewItem
+        Return New ListViewItem({"", "", "", "", "", ""})
+    End Function
+
+    Private Sub FillHostItem(item As ListViewItem, e As Entry)
+        Dim h = e.Host
+        SetTexts(item, h.Ip, h.Name, h.Mac, h.Vendor, h.PortList, DeviceTypes.DisplayName(e.Kind))
+        item.ForeColor = If(h.Ports.Count = 0, Color.Gray, ForeColor)
+        item.BackColor = BackColor
+        If item.Tag Is Nothing Then item.Tag = New Row With {.Host = h}
+        If item.ListView Is Me Then Invalidate(item.Bounds)
     End Sub
 
     Private Sub FillPortItem(item As ListViewItem, h As HostInfo, p As PortInfo)
@@ -122,52 +245,218 @@ Public Class HostList
             Case PortAction.Telnet : link = "Telnet"
             Case Else : link = ""
         End Select
-        SetTexts(item, "        " & p.Port & "/" & p.Protocol, p.Service, "", "", link, "")
+        SetTexts(item, p.Port & "/" & p.Protocol, p.Service, "", "", link, "")
         item.ForeColor = If(p.Action <> PortAction.None, Color.MediumBlue, ForeColor)
         item.BackColor = PortBack
         item.Tag = New Row With {.Host = h, .Port = p}
     End Sub
 
+    Private Shared Sub SetTexts(item As ListViewItem, ParamArray texts As String())
+        For i = 0 To texts.Length - 1
+            Dim t = If(texts(i), "")
+            If item.SubItems(i).Text <> t Then item.SubItems(i).Text = t
+        Next
+    End Sub
+
+    ' ------------------------------------------------------------ Sortieren
+
+    Private Class EntryComparer
+        Implements IComparer(Of Entry)
+        Private ReadOnly owner As HostList
+        Public Sub New(o As HostList)
+            owner = o
+        End Sub
+        Public Function Compare(x As Entry, y As Entry) As Integer Implements IComparer(Of Entry).Compare
+            Return owner.Compare(x, y)
+        End Function
+    End Class
+
+    ''' <summary>Vergleich nach aktueller Sortierspalte; leere Werte immer ans Ende; bei Gleichstand nach IP.</summary>
+    Private Function Compare(a As Entry, b As Entry) As Integer
+        Dim r As Integer
+        Select Case sortCol
+            Case Col.Address
+                r = a.Host.SortKey.CompareTo(b.Host.SortKey)
+                Return If(sortAsc, r, -r)
+            Case Col.Mac
+                Dim ka = MacKey(a.Host.Mac)
+                Dim kb = MacKey(b.Host.Mac)
+                If ka.HasValue <> kb.HasValue Then Return If(ka.HasValue, -1, 1)
+                r = If(ka.HasValue, ka.Value.CompareTo(kb.Value), 0)
+            Case Col.Ports
+                If (a.Host.Ports.Count = 0) <> (b.Host.Ports.Count = 0) Then Return If(a.Host.Ports.Count > 0, -1, 1)
+                r = a.Host.Ports.Count.CompareTo(b.Host.Ports.Count)
+                If r = 0 AndAlso a.Host.Ports.Count > 0 Then r = a.Host.Ports(0).Port.CompareTo(b.Host.Ports(0).Port)
+            Case Else
+                Dim sa = TextFor(a)
+                Dim sb = TextFor(b)
+                If (sa = "") <> (sb = "") Then Return If(sa <> "", -1, 1)
+                r = String.Compare(sa, sb, StringComparison.CurrentCultureIgnoreCase)
+        End Select
+        If Not sortAsc Then r = -r
+        If r = 0 Then r = a.Host.SortKey.CompareTo(b.Host.SortKey)
+        Return r
+    End Function
+
+    Private Function TextFor(e As Entry) As String
+        Select Case sortCol
+            Case Col.Name : Return e.Host.Name
+            Case Col.Vendor : Return e.Host.Vendor
+            Case Col.Kind : Return DeviceTypes.DisplayName(e.Kind)
+            Case Else : Return ""
+        End Select
+    End Function
+
+    ''' <summary>MAC als Zahl (AA:BB:CC:DD:EE:FF -> 0xAABBCCDDEEFF); Nothing wenn leer/ungültig.</summary>
+    Public Shared Function MacKey(mac As String) As ULong?
+        Dim hex = If(mac, "").Replace(":", "").Replace("-", "").Replace(".", "")
+        Dim v As ULong
+        If hex.Length = 12 AndAlso ULong.TryParse(hex, Globalization.NumberStyles.HexNumber, Nothing, v) Then Return v
+        Return Nothing
+    End Function
+
+    Public Sub SortBy(c As Col, ascending As Boolean)
+        sortCol = c
+        sortAsc = ascending
+        ordered = ordered.OrderBy(Function(x) x, New EntryComparer(Me)).ToList()
+        UpdateHeaders()
+        If Items.Count > 0 Then EnsureVisible(0)
+        Rebuild(keepScroll:=False)
+    End Sub
+
+    Protected Overrides Sub OnColumnClick(e As ColumnClickEventArgs)
+        MyBase.OnColumnClick(e)
+        Dim c = CType(e.Column, Col)
+        SortBy(c, If(c = sortCol, Not sortAsc, True))
+    End Sub
+
+    Private Sub UpdateHeaders()
+        For i = 0 To Columns.Count - 1
+            Columns(i).Text = ColumnTitles(i) & If(i = CInt(sortCol), If(sortAsc, "  ▲", "  ▼"), "")
+        Next
+    End Sub
+
+    ' ------------------------------------------------------------ Filtern
+
+    ''' <summary>Leerzeichen-getrennte Begriffe, alle müssen vorkommen (IP, Name, MAC, Hersteller, Typ, Ports, Dienste).</summary>
+    Public Property FilterText As String
+        Get
+            Return String.Join(" ", filterTerms)
+        End Get
+        Set(value As String)
+            Dim terms = If(value, "").ToLowerInvariant().Split({" "c}, StringSplitOptions.RemoveEmptyEntries)
+            If String.Join(" ", terms) = String.Join(" ", filterTerms) Then Return
+            filterTerms = terms
+            Rebuild(keepScroll:=False)
+        End Set
+    End Property
+
+    Private Function IsVisible(e As Entry) As Boolean
+        If filterTerms.Length = 0 Then Return True
+        Dim h = e.Host
+        Dim hay = String.Join(" ", h.Ip, h.Name, h.Mac, h.Mac.Replace(":", ""), h.Vendor,
+                              DeviceTypes.DisplayName(e.Kind),
+                              String.Join(" ", h.Ports.Select(Function(p) p.Port & "/" & p.Protocol & " " & p.Service))).ToLowerInvariant()
+        Return filterTerms.All(Function(t) hay.Contains(t))
+    End Function
+
     ' ------------------------------------------------------------ Auf-/Zuklappen
-
-    Private Sub Expand(e As Entry)
-        If e.Host.Ports.Count = 0 Then Return
-        Dim idx = Items.IndexOf(e.Item) + 1
-        For Each p In e.Host.Ports
-            Dim it As New ListViewItem({"", "", "", "", "", ""})
-            FillPortItem(it, e.Host, p)
-            Items.Insert(idx, it)
-            e.PortItems.Add(it)
-            idx += 1
-        Next
-        e.Expanded = True
-        e.Item.SubItems(0).Text = GlyphOpen & e.Host.Ip
-    End Sub
-
-    Private Sub Collapse(e As Entry)
-        For Each it In e.PortItems
-            Items.Remove(it)
-        Next
-        e.PortItems.Clear()
-        e.Expanded = False
-        e.Item.SubItems(0).Text = If(e.Host.Ports.Count = 0, GlyphNone, GlyphClosed) & e.Host.Ip
-    End Sub
 
     Private Sub Toggle(h As HostInfo)
         Dim e As Entry = Nothing
-        If Not entries.TryGetValue(h.Ip, e) Then Return
-        BeginUpdate()
-        If e.Expanded Then Collapse(e) Else Expand(e)
-        EndUpdate()
+        If Not entries.TryGetValue(h.Ip, e) OrElse h.Ports.Count = 0 Then Return
+        e.Expanded = Not e.Expanded
+        Rebuild()
     End Sub
 
     Public Sub ExpandAll(expandIt As Boolean)
-        BeginUpdate()
         For Each e In ordered
-            If expandIt AndAlso Not e.Expanded Then Expand(e)
-            If Not expandIt AndAlso e.Expanded Then Collapse(e)
+            e.Expanded = expandIt AndAlso e.Host.Ports.Count > 0
         Next
-        EndUpdate()
+        Rebuild()
+    End Sub
+
+    ' ------------------------------------------------------------ Zeichnen
+
+    Protected Overrides Sub OnDrawColumnHeader(e As DrawListViewColumnHeaderEventArgs)
+        e.DrawDefault = True
+        MyBase.OnDrawColumnHeader(e)
+    End Sub
+
+    Protected Overrides Sub OnDrawSubItem(e As DrawListViewSubItemEventArgs)
+        Dim item = e.Item
+        Dim r = TryCast(item.Tag, Row)
+        Dim g = e.Graphics
+        ' Bei Spalte 0 liefert Windows die Breite der ganzen Zeile -> auf Spaltenbreite begrenzen
+        Dim bounds = e.Bounds
+        If e.ColumnIndex = 0 Then bounds = New Rectangle(e.Bounds.X, e.Bounds.Y, Columns(0).Width, e.Bounds.Height)
+
+        Dim selected = item.Selected
+        Dim back = If(selected, If(Focused, SystemColors.Highlight, SystemColors.ControlLight), item.BackColor)
+        Dim fore = If(selected AndAlso Focused, SystemColors.HighlightText, item.ForeColor)
+        Using b As New SolidBrush(back)
+            g.FillRectangle(b, bounds)
+        End Using
+
+        Dim textRect = New Rectangle(bounds.X + 4, bounds.Y, Math.Max(0, bounds.Width - 6), bounds.Height)
+        If e.ColumnIndex = 0 AndAlso r IsNot Nothing Then
+            Dim x = bounds.X + 2
+            If r.Port Is Nothing Then
+                ' [+] / [–]
+                If r.Host.Ports.Count > 0 Then
+                    Dim en As Entry = Nothing
+                    entries.TryGetValue(r.Host.Ip, en)
+                    DrawGlyph(g, x + 3, bounds.Y + (bounds.Height - 9) \ 2, en IsNot Nothing AndAlso en.Expanded, fore)
+                End If
+                x += GlyphWidth
+                ' Geräteicon
+                Dim en2 As Entry = Nothing
+                Dim kind = If(entries.TryGetValue(r.Host.Ip, en2), en2.Kind, DeviceKind.Unknown)
+                Dim img = SmallImageList.Images(kind.ToString())
+                If img IsNot Nothing AndAlso x + IconSize <= bounds.Right Then
+                    g.DrawImage(img, x, bounds.Y + (bounds.Height - IconSize) \ 2, IconSize, IconSize)
+                End If
+                x += IconSize + 4
+            Else
+                x += GlyphWidth + IconSize + 4 + 8   ' Port-Zeilen eingerückt
+            End If
+            textRect = New Rectangle(x, bounds.Y, Math.Max(0, bounds.Right - x - 2), bounds.Height)
+        End If
+
+        TextRenderer.DrawText(g, e.SubItem.Text, Font, textRect, fore,
+                              TextFormatFlags.Left Or TextFormatFlags.VerticalCenter Or
+                              TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix Or TextFormatFlags.SingleLine)
+    End Sub
+
+    Private Shared Sub DrawGlyph(g As Graphics, x As Integer, y As Integer, expanded As Boolean, c As Color)
+        Using p As New Pen(Color.FromArgb(140, c), 1)
+            g.DrawRectangle(p, x, y, 8, 8)
+        End Using
+        Using p As New Pen(c, 1)
+            g.DrawLine(p, x + 2, y + 4, x + 6, y + 4)
+            If Not expanded Then g.DrawLine(p, x + 4, y + 2, x + 4, y + 6)
+        End Using
+    End Sub
+
+    ' Bekanntes ListView-Problem mit OwnerDraw: Zeilen werden beim Überfahren nicht sauber neu gezeichnet
+    Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
+        MyBase.OnMouseMove(e)
+        Dim it = GetItemAt(e.X, e.Y)
+        If it IsNot hoverItem Then
+            If hoverItem IsNot Nothing AndAlso hoverItem.ListView Is Me Then Invalidate(hoverItem.Bounds)
+            If it IsNot Nothing Then Invalidate(it.Bounds)
+            hoverItem = it
+        End If
+    End Sub
+
+    Protected Overrides Sub OnGotFocus(e As EventArgs)
+        MyBase.OnGotFocus(e)
+        Invalidate()
+    End Sub
+
+    Protected Overrides Sub OnLostFocus(e As EventArgs)
+        MyBase.OnLostFocus(e)
+        Invalidate()
     End Sub
 
     ' ------------------------------------------------------------ Bedienung
@@ -188,7 +477,6 @@ Public Class HostList
         MyBase.OnMouseClick(e)
         If e.Button <> MouseButtons.Left Then Return
         Dim r = RowAt(e.Location)
-        ' Klick auf das +/– am Zeilenanfang klappt auf/zu
         If r IsNot Nothing AndAlso r.Port Is Nothing AndAlso e.X < ToggleZone Then Toggle(r.Host)
     End Sub
 
@@ -224,8 +512,12 @@ Public Class HostList
                 Case Keys.Left, Keys.Subtract
                     If en IsNot Nothing Then
                         If r.Port IsNot Nothing Then
-                            en.Item.Selected = True
-                            en.Item.Focused = True
+                            Dim hostItem = FindHostItem(r.Host)
+                            If hostItem IsNot Nothing Then
+                                hostItem.Selected = True
+                                hostItem.Focused = True
+                                hostItem.EnsureVisible()
+                            End If
                             e.Handled = True
                         ElseIf en.Expanded Then
                             Toggle(r.Host)

@@ -8,7 +8,7 @@ Public NotInheritable Class ReportBuilder
     End Sub
 
     Public Shared Function Build(title As String, target As String, command As String, scanTime As DateTime,
-                                 hosts As List(Of HostInfo)) As String
+                                 hosts As List(Of HostInfo), Optional filter As String = "") As String
         Dim sb As New StringBuilder()
         sb.AppendLine("<!DOCTYPE html><html lang=""de""><head><meta charset=""utf-8"">")
         sb.AppendLine("<title>" & E(If(title <> "", title, "Netzwerkscan")) & "</title>")
@@ -35,7 +35,7 @@ td.ip, td.mac { font-family: Consolas, monospace; white-space: nowrap; }
         sb.AppendLine("<table class=""meta"">")
         sb.AppendLine("<tr><td>Datum</td><td>" & scanTime.ToString("dd.MM.yyyy HH:mm") & "</td></tr>")
         sb.AppendLine("<tr><td>Bereich</td><td>" & E(target) & "</td></tr>")
-        sb.AppendLine("<tr><td>Aktive Hosts</td><td>" & hosts.Count & "</td></tr>")
+        sb.AppendLine("<tr><td>Aktive Hosts</td><td>" & hosts.Count & If(filter <> "", " (gefiltert: " & E(filter) & ")", "") & "</td></tr>")
         sb.AppendLine("<tr><td>Befehl</td><td><code>" & E(command) & "</code></td></tr>")
         sb.AppendLine("</table>")
 

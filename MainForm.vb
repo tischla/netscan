@@ -10,11 +10,13 @@ Public Class MainForm
 
     ' ------------------------------------------------------------ Steuerelemente
 
-    Private ReadOnly cboTarget As New ComboBox With {.Width = 380, .DropDownStyle = ComboBoxStyle.DropDown,
+    Private ReadOnly cboTarget As New ComboBox With {.Width = 320, .DropDownStyle = ComboBoxStyle.DropDown,
                                                      .AutoCompleteMode = AutoCompleteMode.SuggestAppend,
                                                      .AutoCompleteSource = AutoCompleteSource.ListItems,
                                                      .MaxDropDownItems = 15}
-    Private ReadOnly txtPorts As New TextBox With {.Width = 380}
+    Private ReadOnly txtPorts As New TextBox With {.Width = 300}
+    Private ReadOnly txtFilter As New TextBox With {.Width = 200}
+    Private ReadOnly lblFilterCount As New Label With {.AutoSize = False, .Width = 80, .Height = 20, .Margin = New Padding(3, 7, 3, 0), .ForeColor = Color.DimGray}
     Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly btnScan As New Button With {.Text = "Scannen", .AutoSize = True}
@@ -57,7 +59,8 @@ Public Class MainForm
         End Try
 
         Dim row1 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 4, 4, 0)}
-        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), cboTarget, MkLabel("Ports:"), txtPorts})
+        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), cboTarget, MkLabel("Ports:"), txtPorts,
+                                              MkLabel("   Filter:"), txtFilter, lblFilterCount})
 
         Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
         row2.Controls.AddRange(New Control() {chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced})
@@ -101,6 +104,9 @@ Public Class MainForm
         tips.SetToolTip(chkNetBios,
             "Fragt NetBIOS (UDP 137) ab: liefert Name und MAC auch über VPN/Router," & vbCrLf &
             "aber nur von Windows-/Samba-Geräten. Im lokalen LAN kommt die MAC ohnehin per ARP.")
+        tips.SetToolTip(txtFilter,
+            "Liste filtern (Strg+F): IP, Name, MAC, Hersteller, Typ, Port oder Dienst." & vbCrLf &
+            "Mehrere Begriffe mit Leerzeichen = alle müssen passen. Esc leert das Feld.")
         tips.SetToolTip(chkAdvanced, "nmap-Optionen, nmap-Pfad und ausgeführten Befehl ein-/ausblenden")
         tips.SetToolTip(btnReport, "Druckbaren Bericht im Browser öffnen (Drucken oder als PDF speichern)")
         tips.SetToolTip(txtCmd, "Der ausgeführte nmap-Befehl – kann direkt in Zenmap/cmd verwendet werden")
@@ -127,6 +133,11 @@ Public Class MainForm
         AddHandler list.MouseUp, AddressOf OnListMouseUp
         AddHandler list.KeyDown, AddressOf OnListKeyDown
         AddHandler FormClosing, AddressOf MainForm_FormClosing
+        AddHandler txtFilter.TextChanged, Sub() list.FilterText = txtFilter.Text
+        AddHandler txtFilter.KeyDown, AddressOf OnFilterKeyDown
+        AddHandler list.VisibleCountChanged, AddressOf OnVisibleCountChanged
+        KeyPreview = True
+        AddHandler KeyDown, AddressOf OnFormKeyDown
     End Sub
 
     Private Sub OnInputKeyDown(sender As Object, e As KeyEventArgs)
@@ -135,6 +146,32 @@ Public Class MainForm
             e.SuppressKeyPress = True
             OnScan(sender, EventArgs.Empty)
         End If
+    End Sub
+
+    Private Sub OnFilterKeyDown(sender As Object, e As KeyEventArgs)
+        If e.KeyCode = Keys.Escape Then
+            txtFilter.Clear()
+            e.SuppressKeyPress = True
+        ElseIf e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Down Then
+            list.Focus()
+            If list.Items.Count > 0 AndAlso list.SelectedItems.Count = 0 Then
+                list.Items(0).Selected = True
+                list.Items(0).Focused = True
+            End If
+            e.SuppressKeyPress = True
+        End If
+    End Sub
+
+    Private Sub OnFormKeyDown(sender As Object, e As KeyEventArgs)
+        If e.Control AndAlso e.KeyCode = Keys.F Then
+            txtFilter.Focus()
+            txtFilter.SelectAll()
+            e.SuppressKeyPress = True
+        End If
+    End Sub
+
+    Private Sub OnVisibleCountChanged(visible As Integer, total As Integer)
+        lblFilterCount.Text = If(txtFilter.Text.Trim() <> "", $"{visible} von {total}", "")
     End Sub
 
     Private Sub AddMenu(caption As String, action As Action)
@@ -536,12 +573,13 @@ Public Class MainForm
     Private Sub OnCopy(sender As Object, e As EventArgs)
         Dim sb As New StringBuilder()
         sb.AppendLine("IP" & vbTab & "Typ" & vbTab & "Name" & vbTab & "MAC" & vbTab & "Hersteller" & vbTab & "Offene Ports")
-        For Each h In lastHosts
+        Dim shown = list.VisibleHosts
+        For Each h In shown
             sb.AppendLine(String.Join(vbTab, h.Ip, DeviceTypes.DisplayName(DeviceTypes.Classify(h)), h.Name, h.Mac, h.Vendor,
                                       String.Join(", ", h.Ports.Select(Function(p) $"{p.Port} {p.Service}".Trim()))))
         Next
         Clipboard.SetText(sb.ToString())
-        lblStatus.Text = $"{lastHosts.Count} Zeilen in die Zwischenablage kopiert (für Excel/Doku)."
+        lblStatus.Text = $"{shown.Count} Zeilen in die Zwischenablage kopiert (für Excel/Doku)."
     End Sub
 
     Private Sub OnReport(sender As Object, e As EventArgs)
@@ -550,7 +588,7 @@ Public Class MainForm
         If title Is Nothing Then Return
         settings.ReportTitle = title.Trim()
         Try
-            Dim html = ReportBuilder.Build(settings.ReportTitle, lastTarget, lastCmd, lastScanTime, lastHosts)
+            Dim html = ReportBuilder.Build(settings.ReportTitle, lastTarget, lastCmd, lastScanTime, list.VisibleHosts, list.FilterText)
             Dim file = Path.Combine(Path.GetTempPath(), $"NetScan_Bericht_{lastScanTime:yyyyMMdd_HHmm}.html")
             IO.File.WriteAllText(file, html, New UTF8Encoding(True))
             OpenShell(file)
