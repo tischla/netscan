@@ -357,7 +357,14 @@ Public Class HostList
         Dim hay = String.Join(" ", h.Ip, h.Name, h.Mac, h.Mac.Replace(":", ""), h.Vendor,
                               DeviceTypes.DisplayName(e.Kind),
                               String.Join(" ", h.Ports.Select(Function(p) p.Port & "/" & p.Protocol & " " & p.Service))).ToLowerInvariant()
-        Return filterTerms.All(Function(t) hay.Contains(t))
+        Dim macHex = h.Mac.Replace(":", "").ToLowerInvariant()
+        Return filterTerms.All(Function(t) hay.Contains(t) OrElse (macHex <> "" AndAlso IsMacLike(t) AndAlso
+                                                                   macHex.Contains(t.Replace(":", "").Replace("-", ""))))
+    End Function
+
+    ' Begriff sieht aus wie (Teil einer) MAC in Windows- oder Linux-Schreibweise: 50-4f-94, 50:4f, 504f94
+    Private Shared Function IsMacLike(t As String) As Boolean
+        Return (t.Contains("-") OrElse t.Contains(":")) AndAlso t.All(Function(c) Uri.IsHexDigit(c) OrElse c = ":"c OrElse c = "-"c)
     End Function
 
     ' ------------------------------------------------------------ Auf-/Zuklappen

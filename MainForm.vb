@@ -25,6 +25,10 @@ Public Class MainForm
     Private ReadOnly btnReport As New Button With {.Text = "Bericht …", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnSaveXml As New Button With {.Text = "XML speichern …", .AutoSize = True, .Enabled = False}
     Private ReadOnly chkAdvanced As New CheckBox With {.Text = "Erweitert", .AutoSize = True, .Appearance = Appearance.Button}
+    Private ReadOnly chkHelp As New CheckBox With {.Text = "Hilfe", .AutoSize = True, .Appearance = Appearance.Button}
+    Private ReadOnly lblHelp As New Label With {.Dock = DockStyle.Top, .AutoSize = True, .Visible = False,
+                                                .BackColor = Color.FromArgb(255, 251, 235), .Padding = New Padding(10, 6, 10, 6),
+                                                .Font = New Font("Consolas", 9.0F)}
 
     ' Erweitert-Bereich
     Private ReadOnly pnlAdvanced As New TableLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .ColumnCount = 1,
@@ -63,7 +67,7 @@ Public Class MainForm
                                               MkLabel("   Filter:"), txtFilter, lblFilterCount})
 
         Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
-        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced})
+        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced, chkHelp})
 
         Dim advRow As New FlowLayoutPanel With {.AutoSize = True, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
         advRow.Controls.AddRange(New Control() {MkLabel("nmap-Optionen:"), txtExtra, MkLabel("   nmap:"), lblNmap, btnNmapPath})
@@ -79,6 +83,7 @@ Public Class MainForm
         ' Reihenfolge wichtig: Fill zuerst, oberste Zeile zuletzt
         Controls.Add(list)
         Controls.Add(status)
+        Controls.Add(lblHelp)
         Controls.Add(pnlAdvanced)
         Controls.Add(row2)
         Controls.Add(row1)
@@ -107,10 +112,16 @@ Public Class MainForm
         tips.SetToolTip(txtFilter,
             "Liste filtern (Strg+F): IP, Name, MAC, Hersteller, Typ, Port oder Dienst." & vbCrLf &
             "Mehrere Begriffe mit Leerzeichen = alle müssen passen. Esc leert das Feld.")
+        tips.SetToolTip(btnCancel, "Laufenden Scan abbrechen (Esc) – bis dahin gefundene Hosts bleiben stehen")
+        tips.SetToolTip(chkHelp, "Hinweise zur Eingabe von Bereichen, Ports und Filter ein-/ausblenden")
         tips.SetToolTip(chkAdvanced, "nmap-Optionen, nmap-Pfad und ausgeführten Befehl ein-/ausblenden")
         tips.SetToolTip(btnReport, "Druckbaren Bericht im Browser öffnen (Drucken oder als PDF speichern)")
         tips.SetToolTip(txtCmd, "Der ausgeführte nmap-Befehl – kann direkt in Zenmap/cmd verwendet werden")
 
+        SetupButtonIcons()
+        lblHelp.Text = HelpText
+        lblHelp.Height = lblHelp.PreferredHeight
+        lblHelp.AutoSize = False   ' volle Breite, Höhe passend zum Text
         LoadHistory()
         cboTarget.Text = settings.Target
         txtPorts.Text = settings.Ports
@@ -128,6 +139,7 @@ Public Class MainForm
         AddHandler btnReport.Click, AddressOf OnReport
         AddHandler btnSaveXml.Click, AddressOf OnSaveXml
         AddHandler chkAdvanced.CheckedChanged, Sub() pnlAdvanced.Visible = chkAdvanced.Checked
+        AddHandler chkHelp.CheckedChanged, Sub() lblHelp.Visible = chkHelp.Checked
         AddHandler btnNmapPath.Click, AddressOf OnChooseNmap
         AddHandler list.PortActivated, AddressOf Execute
         AddHandler list.MouseUp, AddressOf OnListMouseUp
@@ -163,7 +175,10 @@ Public Class MainForm
     End Sub
 
     Private Sub OnFormKeyDown(sender As Object, e As KeyEventArgs)
-        If e.Control AndAlso e.KeyCode = Keys.F Then
+        If e.KeyCode = Keys.Escape AndAlso cts IsNot Nothing AndAlso Not txtFilter.Focused AndAlso Not cboTarget.DroppedDown Then
+            cts.Cancel()
+            e.SuppressKeyPress = True
+        ElseIf e.Control AndAlso e.KeyCode = Keys.F Then
             txtFilter.Focus()
             txtFilter.SelectAll()
             e.SuppressKeyPress = True
@@ -177,6 +192,40 @@ Public Class MainForm
     Private Sub AddMenu(caption As String, action As Action)
         Dim item = ctxMenu.Items.Add(caption)
         AddHandler item.Click, Sub() action()
+    End Sub
+
+    Private Const HelpText As String =
+        "Bereich – Beispiele" & vbCrLf &
+        "  10.1.1.0/24                ganzes Netz (256 Adressen)" & vbCrLf &
+        "  10.1.1.1-50                Adressen 1 bis 50" & vbCrLf &
+        "  10.1.1-3.1-254             Netze 10.1.1.x bis 10.1.3.x" & vbCrLf &
+        "  10.1.1.1,5,9               einzelne Adressen (Komma ohne Leerzeichen)" & vbCrLf &
+        "  10.1.1.0/24; 10.1.2.0/24   mehrere Bereiche: mit ; oder Leerzeichen oder "", "" trennen" & vbCrLf &
+        "  miniserver.local           Hostname" & vbCrLf &
+        "Ports    22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
+        "Filter   IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
+        "Tasten   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
+
+    Private Sub SetupButtonIcons()
+        Dim sz As Integer
+        Using g = CreateGraphics()
+            sz = Math.Max(16, CInt(16 * g.DpiX / 96))
+        End Using
+        Dim setIcon = Sub(b As ButtonBase, k As ButtonIcons.Kind)
+                          b.Image = ButtonIcons.Create(k, sz)
+                          b.TextImageRelation = TextImageRelation.ImageBeforeText
+                          b.ImageAlign = ContentAlignment.MiddleLeft
+                          b.Padding = New Padding(4, 0, 4, 0)
+                      End Sub
+        setIcon(btnScan, ButtonIcons.Kind.Play)
+        setIcon(btnCancel, ButtonIcons.Kind.Stop)
+        setIcon(btnCopy, ButtonIcons.Kind.Copy)
+        setIcon(btnReport, ButtonIcons.Kind.Report)
+        setIcon(btnSaveXml, ButtonIcons.Kind.Save)
+        setIcon(chkAdvanced, ButtonIcons.Kind.Settings)
+        setIcon(chkHelp, ButtonIcons.Kind.Help)
+        setIcon(btnNmapPath, ButtonIcons.Kind.Folder)
+        btnScan.Font = New Font(btnScan.Font, FontStyle.Bold)
     End Sub
 
     Private Shared Function MkLabel(t As String) As Label
