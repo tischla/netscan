@@ -2,3 +2,9 @@ bin/
 obj/
 .vs/
 *.user
+
+# Zertifikate nie einchecken
+*.pfx
+*.pfx.b64
+*.pem
+out/

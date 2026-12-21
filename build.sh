@@ -1,7 +1,11 @@
 #!/bin/sh
 # Baut NetScan.exe (.NET Framework 4.8) ohne Visual Studio, z. B. unter Linux mit .NET-SDK + Mono-Referenzassemblies.
 M=${MONO_REF:-/usr/lib/mono/4.8-api}
-VBC=$(ls -d /usr/lib/dotnet/sdk/*/Roslyn/bincore/vbc.dll 2>/dev/null | tail -1)
+DOTNET_ROOT_DIR=$(dirname "$(readlink -f "$(command -v dotnet)")")
+VBC=${VBC:-$(ls -d "$DOTNET_ROOT_DIR"/sdk/*/Roslyn/bincore/vbc.dll 2>/dev/null | sort -V | tail -1)}
+[ -f "$VBC" ] || { echo "vbc.dll nicht gefunden (dotnet SDK installiert?)"; exit 1; }
+[ -f "$M/System.Windows.Forms.dll" ] || { echo "Referenzassemblies fehlen: $M (Paket mono-devel)"; exit 1; }
+set -e
 OUT=${1:-bin/net48}
 ICON=${ICON:-NetScan.ico}
 mkdir -p "$OUT"

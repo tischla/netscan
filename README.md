@@ -65,3 +65,6 @@ Der ausgeführte nmap-Befehl steht in der Zeile über dem Baum, z. B.:
 - Nur TCP-Ports. KNXnet/IP (UDP 3671) wird nicht erfasst.
 
 Einstellungen (letzter Bereich, Ports, Optionen, SSH-Benutzer) liegen in `%APPDATA%\NetScan\settings.ini`.
+
+## Signieren / automatischer Build
+Siehe [SIGNING.md](SIGNING.md).
