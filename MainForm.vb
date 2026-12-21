@@ -16,7 +16,7 @@ Public Class MainForm
                                                      .MaxDropDownItems = 15}
     Private ReadOnly txtPorts As New TextBox With {.Width = 300}
     Private ReadOnly txtFilter As New TextBox With {.Width = 200}
-    Private ReadOnly lblFilterCount As New Label With {.AutoSize = False, .Width = 80, .Height = 20, .Margin = New Padding(3, 7, 3, 0), .ForeColor = Color.DimGray}
+    Private ReadOnly lblFilterCount As New Label With {.AutoSize = True, .Visible = False, .Margin = New Padding(3, 7, 3, 0), .ForeColor = Color.DimGray}
     Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkCompare As New CheckBox With {.Text = "Vergleichen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
@@ -232,6 +232,8 @@ Public Class MainForm
 
     Private Sub OnVisibleCountChanged(visible As Integer, total As Integer)
         lblFilterCount.Text = If(txtFilter.Text.Trim() <> "", $"{visible} von {total}", "")
+        ' nur bei aktivem Filter einblenden, damit die Zeile sonst nicht umbricht
+        lblFilterCount.Visible = lblFilterCount.Text <> ""
     End Sub
 
     Private Sub AddMenu(caption As String, action As Action)

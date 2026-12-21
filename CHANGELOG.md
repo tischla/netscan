@@ -1,5 +1,8 @@
 # Änderungen
 
+## 1.1.1
+- Leere Zeile in der Eingabeleiste bei schmalem Fenster behoben
+
 ## 1.1.0
 - Info-Fenster (Version, nmap-Version, Änderungen, Link zu GitHub) – Klick auf die Version rechts unten oder F1
 - Prüft beim Start, ob eine neuere Version auf GitHub verfügbar ist, und zeigt das in der Statuszeile an
