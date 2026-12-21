@@ -14,4 +14,4 @@ dotnet "$VBC" -nologo -noconfig -nostdlib -target:winexe -out:"$OUT/NetScan.exe"
  -sdkpath:$M -r:$M/mscorlib.dll -r:$M/System.dll -r:$M/System.Core.dll -r:$M/System.Xml.dll -r:$M/System.Xml.Linq.dll \
  -r:$M/System.Drawing.dll -r:$M/System.Windows.Forms.dll -vbruntime* \
  -imports:Microsoft.VisualBasic,System,System.Collections.Generic,System.Linq,System.Threading.Tasks,System.Xml.Linq \
- -win32manifest:app.manifest ${ICON:+-win32icon:$ICON} -rootnamespace:NetScan -main:NetScan.Program *.vb && cp NetScan.exe.config "$OUT/"
+ -resource:CHANGELOG.md,NetScan.CHANGELOG.md -resource:icons/netscan_256.png,NetScan.logo256.png -win32manifest:app.manifest ${ICON:+-win32icon:$ICON} -rootnamespace:NetScan -main:NetScan.Program *.vb && cp NetScan.exe.config "$OUT/"

@@ -33,6 +33,8 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
   mehrere Begriffe = alle müssen passen; Esc leert. Kopieren und Bericht nehmen die gefilterte Liste.
 - **Vergleichen:** Liste bleibt beim nächsten Scan stehen; danach grün = neu, rot = nicht mehr erreichbar,
   orange = Ports/MAC geändert (Spalte „Änderung“). Nur Adressen im neuen Bereich; Ports nur bei gleicher Portliste.
+- **Info / Version (F1 oder Klick auf die Version rechts unten):** Version, nmap-Version, Änderungen, Link zu GitHub.
+  Beim Start wird geprüft, ob auf GitHub eine neuere Version liegt (abschaltbar: `CheckUpdates=0` in der settings.ini).
 - **Bericht:** HTML-Bericht im Browser, drucken oder als PDF speichern.
 
 ## nmap finden

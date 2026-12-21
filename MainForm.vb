@@ -42,6 +42,9 @@ Public Class MainForm
     Private ReadOnly list As New HostList With {.Dock = DockStyle.Fill}
     Private ReadOnly lblStatus As New ToolStripStatusLabel With {.Spring = True, .TextAlign = ContentAlignment.MiddleLeft, .Text = "Bereit"}
     Private ReadOnly progBar As New ToolStripProgressBar With {.Width = 220, .Maximum = 1000, .Visible = False}
+    Private ReadOnly lblVersion As New ToolStripStatusLabel With {.IsLink = True, .LinkBehavior = LinkBehavior.HoverUnderline,
+                                                                  .Margin = New Padding(12, 3, 4, 2)}
+    Private latestRelease As UpdateChecker.LatestRelease
     Private ReadOnly lblNames As New ToolStripStatusLabel With {.Text = "Namen", .Visible = False}
     Private ReadOnly namesBar As New ToolStripProgressBar With {.Width = 90, .Style = ProgressBarStyle.Marquee,
                                                                 .MarqueeAnimationSpeed = 30, .Visible = False}
@@ -57,7 +60,7 @@ Public Class MainForm
     Private lastScanTime As DateTime
 
     Public Sub New()
-        Text = "NetScan " & Application.ProductVersion & " – nmap-Frontend"
+        Text = "NetScan " & UpdateChecker.CurrentVersionText & " – nmap-Frontend"
         Width = 1200
         Height = 720
         StartPosition = FormStartPosition.CenterScreen
@@ -85,6 +88,7 @@ Public Class MainForm
         status.Items.Add(lblNames)
         status.Items.Add(namesBar)
         status.Items.Add(progBar)
+        status.Items.Add(lblVersion)
 
         ' Reihenfolge wichtig: Fill zuerst, oberste Zeile zuletzt
         Controls.Add(list)
@@ -142,6 +146,10 @@ Public Class MainForm
         pnlAdvanced.Visible = settings.ShowAdvanced
         list.ColumnWidths = settings.ColumnWidths
         UpdateNmapLabel()
+        lblVersion.Text = "Version " & UpdateChecker.CurrentVersionText
+        lblVersion.ToolTipText = "Info, Änderungen und Update-Prüfung (F1)"
+        AddHandler lblVersion.Click, Sub() ShowAbout()
+        AddHandler Shown, Async Sub() Await CheckForUpdateAsync()
 
         AddHandler btnScan.Click, AddressOf OnScan
         AddHandler btnCancel.Click, Sub() cts?.Cancel()
@@ -189,6 +197,11 @@ Public Class MainForm
     End Sub
 
     Private Sub OnFormKeyDown(sender As Object, e As KeyEventArgs)
+        If e.KeyCode = Keys.F1 Then
+            ShowAbout()
+            e.SuppressKeyPress = True
+            Return
+        End If
         If e.KeyCode = Keys.Escape AndAlso cts IsNot Nothing AndAlso Not txtFilter.Focused AndAlso Not cboTarget.DroppedDown Then
             cts.Cancel()
             e.SuppressKeyPress = True
@@ -198,6 +211,24 @@ Public Class MainForm
             e.SuppressKeyPress = True
         End If
     End Sub
+
+    Private Sub ShowAbout()
+        Using f As New AboutForm(NmapRunner.FindNmap(settings.NmapPath), latestRelease)
+            f.ShowDialog(Me)
+        End Using
+    End Sub
+
+    ' Beim Start einmal auf GitHub nach einer neueren Version sehen (still, ohne Meldung bei Fehlern)
+    Private Async Function CheckForUpdateAsync() As Task
+        If Not settings.CheckUpdates Then Return
+        latestRelease = Await UpdateChecker.GetLatestAsync()
+        If UpdateChecker.IsNewer(latestRelease) Then
+            lblVersion.Text = $"Update verfügbar: {latestRelease.Tag}"
+            lblVersion.LinkColor = Color.FromArgb(194, 65, 12)
+            lblVersion.Font = New Font(lblVersion.Font, FontStyle.Bold)
+            lblVersion.ToolTipText = $"Installiert: {UpdateChecker.CurrentVersionText} – klicken für Details und Download"
+        End If
+    End Function
 
     Private Sub OnVisibleCountChanged(visible As Integer, total As Integer)
         lblFilterCount.Text = If(txtFilter.Text.Trim() <> "", $"{visible} von {total}", "")
@@ -219,7 +250,7 @@ Public Class MainForm
         "Ports      22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
         "Filter     IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
         "Vergleich  grün = neu, rot = nicht mehr erreichbar, orange = geändert, grau = wird noch geprüft" & vbCrLf &
-        "Tasten     Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
+        "Tasten     F1 = Info/Version   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
 
     Private Sub SetupButtonIcons()
         Dim sz As Integer

@@ -19,4 +19,9 @@
     <ApplicationIcon>NetScan.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="CHANGELOG.md" LogicalName="NetScan.CHANGELOG.md" />
+    <EmbeddedResource Include="icons\netscan_256.png" LogicalName="NetScan.logo256.png" />
+  </ItemGroup>
+
 </Project>
