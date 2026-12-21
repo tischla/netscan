@@ -11,6 +11,9 @@ Doppelklick auf einen Port öffnet die passende Verbindung:
 | 22                                    | `ssh user@ip` in cmd        |
 | 23                                    | `telnet ip port`            |
 
+Hosts erscheinen schon während des Scans (offene Ports sofort, übrige Hosts gruppenweise).
+Am Ende wird das vollständige nmap-XML übernommen.
+
 Der Baum startet eingeklappt; ein „+“ gibt es nur bei Hosts mit offenen Ports.
 Spalten je Host: IP, Name (DNS oder NetBIOS), MAC, Hersteller, offene Ports.
 
@@ -39,6 +42,9 @@ Der ausgeführte nmap-Befehl steht in der Zeile über dem Baum, z. B.:
   `-PE` = nur ICMP-Echo, über FortiClient/VPN zuverlässig. Für Geräte ohne Ping-Antwort `-PE -PS80,443,502`
   (nicht verwenden, wenn die Firewall TCP-Handshakes selbst beantwortet).
   `-sn` wird automatisch entfernt, weil sonst keine Ports geprüft werden.
+- **Namen:** nmap selbst läuft immer mit `-n`. Ist „Namen auflösen“ aktiv, fragt NetScan die Namen
+  parallel über den Windows-Resolver ab (DNS-PTR, LLMNR, NetBIOS – wie `ping -a`).
+  Geräte ohne DNS-Eintrag (z. B. statische IPs, Router ohne DHCP-Registrierung) bleiben ohne Namen.
 - **MAC/Hersteller:** nmap liefert die MAC nur im selben Layer-2-Netz (ARP, z. B. vor Ort am Switch).
   Über VPN/Router kommt keine MAC an. Die Option **NetBIOS (Name/MAC)** (`--script nbstat`, UDP 137)
   holt Name und MAC trotzdem, aber nur von Windows-/Samba-Geräten.

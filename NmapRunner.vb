@@ -163,11 +163,11 @@ Public NotInheritable Class NmapRunner
         Return target <> "" AndAlso Regex.IsMatch(target, "^[A-Za-z0-9\.\-/,:\s]+$")
     End Function
 
+    ' nmap löst selbst keine Namen auf (-n): das macht NetScan parallel über den Windows-Resolver
+    ' (DNS, LLMNR, NetBIOS - wie "ping -a"). -v liefert offene Ports sofort ("Discovered open port").
     Public Shared Function BuildArguments(target As String, ports As String, extra As String,
-                                          resolveDns As Boolean, xmlPath As String,
-                                          Optional netbios As Boolean = False) As String
-        Dim parts As New List(Of String)
-        If Not resolveDns Then parts.Add("-n")
+                                          xmlPath As String, Optional netbios As Boolean = False) As String
+        Dim parts As New List(Of String) From {"-n", "-v"}
         ' -sn (nur Ping-Scan) würde die Portabfrage verhindern -> entfernen
         Dim extraTokens = extra.Split({" "c}, StringSplitOptions.RemoveEmptyEntries).
                                 Where(Function(t) t <> "-sn" AndAlso t <> "-sP")
@@ -192,18 +192,11 @@ Public NotInheritable Class NmapRunner
         }
         Dim result As New NmapResult()
         Dim err As New StringBuilder()
-        Dim pctRegex As New Regex("About ([\d\.]+)% done", RegexOptions.Compiled)
 
         Using p As New Process With {.StartInfo = psi, .EnableRaisingEvents = True}
             AddHandler p.OutputDataReceived,
                 Sub(s, e)
-                    If e.Data Is Nothing OrElse progress Is Nothing Then Return
-                    Dim m = pctRegex.Match(e.Data)
-                    If m.Success Then
-                        progress.Report("Scan läuft … " & m.Groups(1).Value & " %")
-                    ElseIf e.Data.StartsWith("Nmap scan report for ") Then
-                        progress.Report("Gefunden: " & e.Data.Substring(21))
-                    End If
+                    If e.Data IsNot Nothing AndAlso progress IsNot Nothing Then progress.Report(e.Data)
                 End Sub
             AddHandler p.ErrorDataReceived,
                 Sub(s, e)

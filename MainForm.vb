@@ -11,7 +11,7 @@ Public Class MainForm
     Private ReadOnly txtTarget As New TextBox With {.Width = 230}
     Private ReadOnly txtPorts As New TextBox With {.Width = 420}
     Private ReadOnly txtExtra As New TextBox With {.Width = 230}
-    Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen (DNS)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
+    Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly btnScan As New Button With {.Text = "Scannen", .AutoSize = True}
     Private ReadOnly btnCancel As New Button With {.Text = "Abbrechen", .AutoSize = True, .Enabled = False}
@@ -66,6 +66,9 @@ Public Class MainForm
             "-PE -PS80,443,502   zusätzlich TCP-SYN-Ping für Geräte ohne Ping-Antwort" & vbCrLf &
             "-Pn                 alle Adressen als aktiv annehmen (langsam!)" & vbCrLf &
             "-sV                 Dienst-/Versionserkennung (langsamer)")
+        tips.SetToolTip(chkDns,
+            "Namen über Windows auflösen (DNS-PTR, LLMNR, NetBIOS – wie ""ping -a"")," & vbCrLf &
+            "parallel zum Scan. Geräte ohne DNS-Eintrag und ohne NetBIOS bleiben ohne Namen.")
         tips.SetToolTip(chkNetBios,
             "Fragt NetBIOS (UDP 137) ab: liefert Name und MAC auch über VPN/Router," & vbCrLf &
             "aber nur von Windows-/Samba-Geräten. Im lokalen LAN kommt die MAC ohnehin per ARP.")
@@ -130,24 +133,31 @@ Public Class MainForm
         End If
 
         Dim xmlPath = Path.Combine(Path.GetTempPath(), $"netscan_{DateTime.Now:yyyyMMdd_HHmmss}.xml")
-        Dim args = NmapRunner.BuildArguments(target, ports, txtExtra.Text.Trim(), chkDns.Checked, xmlPath, chkNetBios.Checked)
+        Dim args = NmapRunner.BuildArguments(target, ports, txtExtra.Text.Trim(), xmlPath, chkNetBios.Checked)
         txtCmd.Text = $"""{nmap}"" {args}"
 
         SetBusy(True)
         tree.Nodes.Clear()
+        live.Clear()
         lastHosts.Clear()
         lastXml = ""
+        scanPercent = ""
+        resolveNames = chkDns.Checked
+        scanId += 1
+        Dim parser As New NmapLiveParser()
         cts = New CancellationTokenSource()
         Dim sw = Stopwatch.StartNew()
-        Dim prog As New Progress(Of String)(Sub(s) lblStatus.Text = s)
+        Dim prog As New Progress(Of String)(Sub(line) OnNmapLine(parser, line))
 
         Try
             lblStatus.Text = "Scan läuft …"
             Dim res = Await NmapRunner.RunAsync(nmap, args, prog, cts.Token)
             sw.Stop()
+            Await Task.Delay(150) ' letzte Live-Meldungen abarbeiten lassen
 
             If res.Cancelled Then
-                lblStatus.Text = "Abgebrochen."
+                lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
+                lblStatus.Text = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden."
                 Return
             End If
             If Not File.Exists(xmlPath) OrElse New FileInfo(xmlPath).Length = 0 Then
@@ -157,9 +167,13 @@ Public Class MainForm
                 Return
             End If
 
-            lastHosts = NmapRunner.ParseXml(xmlPath)
+            ' Endergebnis aus dem XML übernehmen (Dienstnamen, NetBIOS usw.)
+            For Each h In NmapRunner.ParseXml(xmlPath)
+                MergeHost(h)
+            Next
             lastXml = xmlPath
-            FillTree(lastHosts)
+            lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
+            RefreshTexts()
             lblStatus.Text = $"{lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
             If res.StdErr.Trim() <> "" Then
                 lblStatus.Text &= "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
@@ -179,29 +193,125 @@ Public Class MainForm
         btnCancel.Enabled = busy
         btnCopy.Enabled = Not busy AndAlso lastHosts.Count > 0
         btnSaveXml.Enabled = Not busy AndAlso lastXml <> ""
-        UseWaitCursor = busy
-        tree.UseWaitCursor = False
     End Sub
 
-    Private Sub FillTree(hosts As List(Of HostInfo))
-        Dim nameW = If(hosts.Count = 0, 0, Math.Min(30, hosts.Max(Function(x) x.Name.Length)))
-        Dim showMac = hosts.Any(Function(x) x.Mac <> "")
-        Dim vendorW = If(showMac, Math.Min(28, hosts.Max(Function(x) x.Vendor.Length)), 0)
+    ' ------------------------------------------------------------ Live-Baum
 
-        tree.BeginUpdate()
-        tree.Nodes.Clear()
-        For Each h In hosts
-            Dim hn As New TreeNode(h.FormatLine(nameW, showMac, vendorW)) With {.Tag = h}
-            If h.Ports.Count = 0 Then hn.ForeColor = Color.Gray
-            For Each p In h.Ports
+    Private Class LiveEntry
+        Public Host As HostInfo
+        Public Node As TreeNode
+    End Class
+
+    Private ReadOnly live As New Dictionary(Of String, LiveEntry)
+    Private scanPercent As String = ""
+    Private resolveNames As Boolean
+    Private scanId As Integer
+    Private ReadOnly dnsLimit As New SemaphoreSlim(16)
+
+    Private Sub OnNmapLine(parser As NmapLiveParser, line As String)
+        Dim u = parser.Parse(line)
+        If u Is Nothing Then Return
+        If u.Percent <> "" Then
+            scanPercent = u.Percent
+            UpdateStatus()
+            Return
+        End If
+        Dim h As New HostInfo With {.Ip = u.Ip, .Hostname = u.Hostname, .Mac = u.Mac, .Vendor = u.Vendor}
+        If u.Port IsNot Nothing Then h.Ports.Add(u.Port)
+        MergeHost(h)
+        RefreshTexts()
+        UpdateStatus()
+    End Sub
+
+    Private Sub UpdateStatus()
+        If cts Is Nothing Then Return
+        lblStatus.Text = "Scan läuft … " & If(scanPercent <> "", scanPercent & " %  –  ", "") & live.Count & " Hosts gefunden"
+    End Sub
+
+    ''' <summary>Host anlegen oder ergänzen; Baum-Knoten sortiert einfügen.</summary>
+    Private Sub MergeHost(src As HostInfo)
+        Dim e As LiveEntry = Nothing
+        If Not live.TryGetValue(src.Ip, e) Then
+            e = New LiveEntry With {.Host = New HostInfo With {.Ip = src.Ip}}
+            e.Node = New TreeNode(src.Ip) With {.Tag = e.Host, .ForeColor = Color.Gray}
+            Dim idx = 0
+            Dim key = e.Host.SortKey
+            While idx < tree.Nodes.Count AndAlso DirectCast(tree.Nodes(idx).Tag, HostInfo).SortKey < key
+                idx += 1
+            End While
+            tree.Nodes.Insert(idx, e.Node)
+            live(src.Ip) = e
+            If resolveNames Then ResolveName(e.Host, scanId)
+        End If
+
+        Dim h = e.Host
+        If src.Hostname <> "" Then h.Hostname = src.Hostname
+        If src.NetBiosName <> "" Then h.NetBiosName = src.NetBiosName
+        If src.Mac <> "" AndAlso h.Mac = "" Then
+            h.Mac = src.Mac
+            h.Vendor = src.Vendor
+        ElseIf src.Vendor <> "" AndAlso h.Vendor = "" AndAlso src.Mac = h.Mac Then
+            h.Vendor = src.Vendor
+        End If
+
+        For Each p In src.Ports
+            Dim pp = p
+            Dim existing = h.Ports.FirstOrDefault(Function(x) x.Port = pp.Port AndAlso x.Protocol = pp.Protocol)
+            If existing Is Nothing Then
+                h.Ports.Add(p)
+                h.Ports.Sort(Function(a, b) a.Port.CompareTo(b.Port))
                 Dim pn As New TreeNode(p.DisplayText(h.Ip)) With {.Tag = p}
                 If p.Action <> PortAction.None Then pn.ForeColor = Color.MediumBlue
-                hn.Nodes.Add(pn)
-            Next
-            tree.Nodes.Add(hn)   ' eingeklappt; "+" nur bei offenen Ports
+                e.Node.Nodes.Insert(h.Ports.IndexOf(p), pn)
+                e.Node.ForeColor = tree.ForeColor
+            ElseIf p.Service <> "" AndAlso existing.Service <> p.Service Then
+                existing.Service = p.Service
+                existing.Tunnel = p.Tunnel
+                For Each pn As TreeNode In e.Node.Nodes
+                    If pn.Tag Is existing Then
+                        pn.Text = existing.DisplayText(h.Ip)
+                        pn.ForeColor = If(existing.Action <> PortAction.None, Color.MediumBlue, tree.ForeColor)
+                    End If
+                Next
+            End If
+        Next
+    End Sub
+
+    ''' <summary>Alle Host-Zeilen neu formatieren (Spaltenbreiten ändern sich mit neuen Daten).</summary>
+    Private Sub RefreshTexts()
+        If live.Count = 0 Then Return
+        Dim hosts = live.Values.Select(Function(x) x.Host).ToList()
+        Dim nameW = Math.Min(30, hosts.Max(Function(x) x.Name.Length))
+        Dim showMac = hosts.Any(Function(x) x.Mac <> "")
+        Dim vendorW = If(showMac, Math.Min(28, hosts.Max(Function(x) x.Vendor.Length)), 0)
+        tree.BeginUpdate()
+        For Each e In live.Values
+            Dim t = e.Host.FormatLine(nameW, showMac, vendorW)
+            If e.Node.Text <> t Then e.Node.Text = t
         Next
         tree.EndUpdate()
-        If tree.Nodes.Count > 0 Then tree.Nodes(0).EnsureVisible()
+    End Sub
+
+    ''' <summary>
+    ''' Name über den Windows-Resolver (DNS-PTR, LLMNR, NetBIOS - wie "ping -a").
+    ''' nmap fragt selbst nur die DNS-Server direkt ab und findet im LAN daher oft nichts.
+    ''' </summary>
+    Private Async Sub ResolveName(h As HostInfo, forScan As Integer)
+        Await dnsLimit.WaitAsync()
+        Try
+            Dim lookup = Net.Dns.GetHostEntryAsync(Net.IPAddress.Parse(h.Ip))
+            Dim done = Await Task.WhenAny(lookup, Task.Delay(5000))
+            If done IsNot lookup OrElse lookup.IsFaulted OrElse lookup.IsCanceled Then Return
+            Dim name = lookup.Result.HostName
+            If String.IsNullOrEmpty(name) OrElse name = h.Ip Then Return
+            If forScan <> scanId Then Return ' inzwischen neuer Scan gestartet
+            h.Hostname = name
+            RefreshTexts()
+        Catch
+            ' kein Name gefunden
+        Finally
+            dnsLimit.Release()
+        End Try
     End Sub
 
     ' ------------------------------------------------------------ Baum-Bedienung
