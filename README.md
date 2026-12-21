@@ -1,0 +1,47 @@
+# NetScan – kleines nmap-Frontend für Inbetriebnahmen
+
+Scannt einen Adressbereich mit nmap und zeigt aktive Hosts mit offenen Ports als Baum.
+Doppelklick auf einen Port öffnet die passende Verbindung:
+
+| Port / Dienst                         | Aktion                      |
+|---------------------------------------|-----------------------------|
+| 443, 4443, 8443, 9443, `https*`       | Browser `https://ip[:port]` |
+| 80, 81, 8000, 8008, 8080, 8081, 8090, 8888, `http*` | Browser `http://ip[:port]` |
+| 3389                                  | `mstsc /v:ip`               |
+| 22                                    | `ssh user@ip` in cmd        |
+| 23                                    | `telnet ip port`            |
+
+Der Baum startet eingeklappt; ein „+“ gibt es nur bei Hosts mit offenen Ports.
+Spalten je Host: IP, Name (DNS oder NetBIOS), MAC, Hersteller, offene Ports.
+
+Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, IP kopieren.
+"Liste kopieren" legt eine Tabelle (Tab-getrennt) in die Zwischenablage, für Excel oder die Übergabedoku.
+"XML speichern" sichert das nmap-Ergebnis.
+
+## Voraussetzungen
+- nmap für Windows inkl. Npcap (der Zenmap-Installer bringt beides mit).
+  nmap.exe wird im PATH bzw. unter `C:\Program Files (x86)\Nmap` gesucht, sonst fragt das Programm danach.
+- Visual Studio mit .NET-Desktop-Workload. Das Projekt zielt auf **.NET 10**.
+  Bei einer älteren VS-Version in `NetScan.vbproj` `net10.0-windows` durch `net8.0-windows` ersetzen.
+
+## Bauen
+- `NetScan.vbproj` in Visual Studio öffnen, F5.
+- Oder auf der Kommandozeile eine einzelne EXE erzeugen:
+  `dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true`
+  (Ergebnis unter `bin\Release\net10.0-windows\win-x64\publish\NetScan.exe`)
+
+## Aufruf
+Der ausgeführte nmap-Befehl steht in der Zeile über dem Baum, z. B.:
+
+    nmap -n -PE -p 22,23,80,443,502,1883,3389,5900,8080,8443,8883 -T4 --stats-every 2s -oX "%TEMP%\netscan_….xml" 10.1.1.0/24
+
+- **nmap-Optionen** (Standard `-PE`): legt fest, wie Hosts erkannt werden. Tooltip zeigt Beispiele.
+  `-PE` = nur ICMP-Echo, über FortiClient/VPN zuverlässig. Für Geräte ohne Ping-Antwort `-PE -PS80,443,502`
+  (nicht verwenden, wenn die Firewall TCP-Handshakes selbst beantwortet).
+  `-sn` wird automatisch entfernt, weil sonst keine Ports geprüft werden.
+- **MAC/Hersteller:** nmap liefert die MAC nur im selben Layer-2-Netz (ARP, z. B. vor Ort am Switch).
+  Über VPN/Router kommt keine MAC an. Die Option **NetBIOS (Name/MAC)** (`--script nbstat`, UDP 137)
+  holt Name und MAC trotzdem, aber nur von Windows-/Samba-Geräten.
+- Nur TCP-Ports. KNXnet/IP (UDP 3671) wird nicht erfasst.
+
+Einstellungen (letzter Bereich, Ports, Optionen, SSH-Benutzer) liegen in `%APPDATA%\NetScan\settings.ini`.
