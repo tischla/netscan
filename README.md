@@ -31,6 +31,8 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
 - **Sortieren:** Klick auf einen Spaltenkopf (nochmal = umgekehrt). IP und MAC werden numerisch sortiert.
 - **Filter (Strg+F):** blendet alles aus, was nicht passt (IP, Name, MAC, Hersteller, Typ, Port, Dienst);
   mehrere Begriffe = alle müssen passen; Esc leert. Kopieren und Bericht nehmen die gefilterte Liste.
+- **Vergleichen:** Liste bleibt beim nächsten Scan stehen; danach grün = neu, rot = nicht mehr erreichbar,
+  orange = Ports/MAC geändert (Spalte „Änderung“). Nur Adressen im neuen Bereich; Ports nur bei gleicher Portliste.
 - **Bericht:** HTML-Bericht im Browser, drucken oder als PDF speichern.
 
 ## nmap finden

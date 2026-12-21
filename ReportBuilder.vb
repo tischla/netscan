@@ -28,6 +28,8 @@ td.ip, td.mac { font-family: Consolas, monospace; white-space: nowrap; }
 .muted { color: #9ca3af; }
 .summary { margin-top: 12px; color: #4b5563; }
 .noprint { margin-bottom: 14px; }
+tr.new td { background: #dcfce7; } tr.gone td { background: #fee2e2; color: #991b1b; } tr.changed td { background: #fef3c7; }
+@media print { tr.new td, tr.gone td, tr.changed td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 @media print { .noprint { display: none; } body { margin: 0; } }
 </style></head><body>")
         sb.AppendLine("<div class=""noprint""><button onclick=""window.print()"">Drucken / als PDF speichern</button></div>")
@@ -39,16 +41,21 @@ td.ip, td.mac { font-family: Consolas, monospace; white-space: nowrap; }
         sb.AppendLine("<tr><td>Befehl</td><td><code>" & E(command) & "</code></td></tr>")
         sb.AppendLine("</table>")
 
-        sb.AppendLine("<table class=""hosts""><thead><tr><th>IP-Adresse</th><th>Typ</th><th>Name</th><th>MAC</th><th>Hersteller</th><th>Offene Ports</th></tr></thead><tbody>")
+        Dim withChange = hosts.Any(Function(x) x.Change <> ChangeState.None)
+        sb.AppendLine("<table class=""hosts""><thead><tr><th>IP-Adresse</th><th>Typ</th><th>Name</th><th>MAC</th><th>Hersteller</th><th>Offene Ports</th>" &
+                      If(withChange, "<th>Änderung</th>", "") & "</tr></thead><tbody>")
         For Each h In hosts
             Dim portsHtml = If(h.Ports.Count = 0, "<span class=""muted"">–</span>",
                 String.Join(", ", h.Ports.Select(Function(p) "<span class=""port"">" & p.Port & If(p.Service <> "", " " & E(p.Service), "") & "</span>")))
-            sb.Append("<tr><td class=""ip"">").Append(E(h.Ip)).Append("</td>")
+            Dim cls = Select_Class(h.Change)
+            sb.Append("<tr" & If(cls <> "", " class=""" & cls & """", "") & "><td class=""ip"">").Append(E(h.Ip)).Append("</td>")
             sb.Append("<td>").Append(E(DeviceTypes.DisplayName(DeviceTypes.Classify(h)))).Append("</td>")
             sb.Append("<td>").Append(E(h.Name)).Append("</td>")
             sb.Append("<td class=""mac"">").Append(E(h.Mac)).Append("</td>")
             sb.Append("<td>").Append(E(h.Vendor)).Append("</td>")
-            sb.Append("<td>").Append(portsHtml).AppendLine("</td></tr>")
+            sb.Append("<td>").Append(portsHtml).Append("</td>")
+            If withChange Then sb.Append("<td>").Append(E(h.ChangeText)).Append("</td>")
+            sb.AppendLine("</tr>")
         Next
         sb.AppendLine("</tbody></table>")
 
@@ -60,6 +67,15 @@ td.ip, td.mac { font-family: Consolas, monospace; white-space: nowrap; }
         sb.AppendLine("<div class=""summary"">Gerätetyp ist eine Schätzung aus Hersteller, Ports und Name. Erstellt mit NetScan.</div>")
         sb.AppendLine("</body></html>")
         Return sb.ToString()
+    End Function
+
+    Private Shared Function Select_Class(c As ChangeState) As String
+        Select Case c
+            Case ChangeState.New : Return "new"
+            Case ChangeState.Gone : Return "gone"
+            Case ChangeState.Changed : Return "changed"
+            Case Else : Return ""
+        End Select
     End Function
 
     Private Shared Function E(s As String) As String

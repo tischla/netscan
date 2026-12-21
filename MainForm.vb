@@ -19,6 +19,7 @@ Public Class MainForm
     Private ReadOnly lblFilterCount As New Label With {.AutoSize = False, .Width = 80, .Height = 20, .Margin = New Padding(3, 7, 3, 0), .ForeColor = Color.DimGray}
     Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
+    Private ReadOnly chkCompare As New CheckBox With {.Text = "Vergleichen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly btnScan As New Button With {.Text = "Scannen", .AutoSize = True}
     Private ReadOnly btnCancel As New Button With {.Text = "Abbrechen", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnCopy As New Button With {.Text = "Liste kopieren", .AutoSize = True, .Enabled = False}
@@ -67,7 +68,7 @@ Public Class MainForm
                                               MkLabel("   Filter:"), txtFilter, lblFilterCount})
 
         Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
-        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced, chkHelp})
+        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, chkCompare, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced, chkHelp})
 
         Dim advRow As New FlowLayoutPanel With {.AutoSize = True, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
         advRow.Controls.AddRange(New Control() {MkLabel("nmap-Optionen:"), txtExtra, MkLabel("   nmap:"), lblNmap, btnNmapPath})
@@ -113,6 +114,10 @@ Public Class MainForm
             "Liste filtern (Strg+F): IP, Name, MAC, Hersteller, Typ, Port oder Dienst." & vbCrLf &
             "Mehrere Begriffe mit Leerzeichen = alle müssen passen. Esc leert das Feld.")
         tips.SetToolTip(btnCancel, "Laufenden Scan abbrechen (Esc) – bis dahin gefundene Hosts bleiben stehen")
+        tips.SetToolTip(chkCompare,
+            "Liste beim nächsten Scan stehen lassen und Änderungen markieren:" & vbCrLf &
+            "grün = neu, rot = nicht mehr erreichbar, orange = Ports/MAC geändert." & vbCrLf &
+            "Verglichen werden nur Adressen, die im neuen Bereich liegen; Ports nur bei gleicher Portliste.")
         tips.SetToolTip(chkHelp, "Hinweise zur Eingabe von Bereichen, Ports und Filter ein-/ausblenden")
         tips.SetToolTip(chkAdvanced, "nmap-Optionen, nmap-Pfad und ausgeführten Befehl ein-/ausblenden")
         tips.SetToolTip(btnReport, "Druckbaren Bericht im Browser öffnen (Drucken oder als PDF speichern)")
@@ -128,6 +133,7 @@ Public Class MainForm
         txtExtra.Text = settings.Extra
         chkDns.Checked = settings.ResolveDns
         chkNetBios.Checked = settings.NetBios
+        chkCompare.Checked = settings.CompareWithLast
         chkAdvanced.Checked = settings.ShowAdvanced
         pnlAdvanced.Visible = settings.ShowAdvanced
         list.ColumnWidths = settings.ColumnWidths
@@ -204,6 +210,7 @@ Public Class MainForm
         "  miniserver.local           Hostname" & vbCrLf &
         "Ports    22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
         "Filter   IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
+        "Vergleich  grün = neu, rot = nicht mehr erreichbar, orange = geändert, grau = wird noch geprüft" & vbCrLf &
         "Tasten   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
 
     Private Sub SetupButtonIcons()
@@ -310,6 +317,18 @@ Public Class MainForm
         Dim args = NmapRunner.BuildArguments(target, ports, txtExtra.Text.Trim(), xmlPath, chkNetBios.Checked)
         txtCmd.Text = $"""{nmap}"" {args}"
 
+        ' Stand des letzten Scans für den Vergleich merken (ohne die als "nicht erreichbar" markierten)
+        Dim previous As Dictionary(Of String, HostInfo) = Nothing
+        If chkCompare.Checked AndAlso list.Hosts.Count > 0 Then
+            previous = New Dictionary(Of String, HostInfo)
+            For Each ph In list.Hosts
+                If ph.Change <> ChangeState.Gone Then previous(ph.Ip) = ph.Clone()
+            Next
+        End If
+        comparePorts = (ports = lastPortsSpec)
+        lastPortsSpec = ports
+        prevSnapshot = Nothing
+
         list.ClearHosts()
         live.Clear()
         lastHosts.Clear()
@@ -335,7 +354,21 @@ Public Class MainForm
         Try
             lblStatus.Text = "Zieladressen werden ermittelt …"
             progBar.Style = ProgressBarStyle.Marquee
-            totalTargets = Await NmapRunner.CountTargetsAsync(nmap, target)
+            Dim targets = Await NmapRunner.ListTargetsAsync(nmap, target)
+            totalTargets = targets.Count
+            If previous IsNot Nothing AndAlso targets.Count > 0 Then
+                prevSnapshot = previous.Where(Function(kv) targets.Contains(kv.Key)).ToDictionary(Function(kv) kv.Key, Function(kv) kv.Value)
+                If prevSnapshot.Count = 0 Then prevSnapshot = Nothing
+            End If
+            If prevSnapshot IsNot Nothing Then
+                ' alte Hosts grau anzeigen, bis sie wieder gefunden werden
+                For Each ph In prevSnapshot.Values
+                    Dim d = ph.Clone()
+                    d.Change = ChangeState.Pending
+                    d.ChangeText = "wird geprüft …"
+                    list.RefreshHost(d)
+                Next
+            End If
             If totalTargets > 0 Then
                 progBar.Style = ProgressBarStyle.Continuous
                 progBar.Value = 0
@@ -348,6 +381,7 @@ Public Class MainForm
             Await Task.Delay(150) ' letzte Live-Meldungen abarbeiten lassen
 
             If res.Cancelled Then
+                FinishCompare(cancelled:=True)
                 lastHosts = list.Hosts
                 scanSummary = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden"
                 Return
@@ -363,9 +397,16 @@ Public Class MainForm
             For Each h In NmapRunner.ParseXml(xmlPath)
                 MergeHost(h)
             Next
+            FinishCompare(cancelled:=False)
             lastXml = xmlPath
             lastHosts = list.Hosts
-            scanSummary = $"Scan fertig: {lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
+            scanSummary = $"Scan fertig: {live.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
+            If prevSnapshot IsNot Nothing Then
+                Dim nNew = live.Values.Where(Function(x) x.Change = ChangeState.New).Count()
+                Dim nChanged = live.Values.Where(Function(x) x.Change = ChangeState.Changed).Count()
+                Dim nGone = prevSnapshot.Keys.Where(Function(ip) Not live.ContainsKey(ip)).Count()
+                scanSummary &= $"  –  Vergleich: {nNew} neu, {nGone} nicht mehr erreichbar, {nChanged} geändert"
+            End If
             If res.StdErr.Trim() <> "" Then
                 scanHint = "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
             End If
@@ -387,6 +428,32 @@ Public Class MainForm
         btnReport.Enabled = Not busy AndAlso lastHosts.Count > 0
         btnSaveXml.Enabled = Not busy AndAlso lastXml <> ""
         progBar.Visible = busy
+    End Sub
+
+    ' ------------------------------------------------------------ Vergleich mit letztem Scan
+
+    Private prevSnapshot As Dictionary(Of String, HostInfo)
+    Private comparePorts As Boolean
+    Private lastPortsSpec As String = Nothing
+
+    ' Nach dem Scan: wiedergefundene Hosts vergleichen, fehlende als "nicht mehr erreichbar" markieren
+    Private Sub FinishCompare(cancelled As Boolean)
+        If prevSnapshot Is Nothing Then Return
+        For Each kv In prevSnapshot
+            Dim cur As HostInfo = Nothing
+            If live.TryGetValue(kv.Key, cur) Then
+                If cancelled OrElse cur.Change = ChangeState.New Then Continue For
+                Dim d = cur.DiffTo(kv.Value, comparePorts)
+                cur.Change = If(d <> "", ChangeState.Changed, ChangeState.None)
+                cur.ChangeText = d
+                list.RefreshHost(cur)
+            Else
+                Dim gone = kv.Value.Clone()
+                gone.Change = If(cancelled, ChangeState.Pending, ChangeState.Gone)
+                gone.ChangeText = If(cancelled, "nicht geprüft (Scan abgebrochen)", "nicht mehr erreichbar")
+                list.RefreshHost(gone)
+            End If
+        Next
     End Sub
 
     ' ------------------------------------------------------------ Live-Daten
@@ -459,6 +526,15 @@ Public Class MainForm
         Dim h As HostInfo = Nothing
         If Not live.TryGetValue(src.Ip, h) Then
             h = New HostInfo With {.Ip = src.Ip}
+            If prevSnapshot IsNot Nothing Then
+                Dim prev As HostInfo = Nothing
+                If prevSnapshot.TryGetValue(src.Ip, prev) Then
+                    h.Hostname = prev.Hostname   ' bekannten Namen gleich anzeigen
+                Else
+                    h.Change = ChangeState.New
+                    h.ChangeText = "neu"
+                End If
+            End If
             live(src.Ip) = h
             If resolveNames Then
                 pendingNames += 1
@@ -621,11 +697,11 @@ Public Class MainForm
 
     Private Sub OnCopy(sender As Object, e As EventArgs)
         Dim sb As New StringBuilder()
-        sb.AppendLine("IP" & vbTab & "Typ" & vbTab & "Name" & vbTab & "MAC" & vbTab & "Hersteller" & vbTab & "Offene Ports")
+        sb.AppendLine("IP" & vbTab & "Typ" & vbTab & "Name" & vbTab & "MAC" & vbTab & "Hersteller" & vbTab & "Offene Ports" & vbTab & "Änderung")
         Dim shown = list.VisibleHosts
         For Each h In shown
             sb.AppendLine(String.Join(vbTab, h.Ip, DeviceTypes.DisplayName(DeviceTypes.Classify(h)), h.Name, h.Mac, h.Vendor,
-                                      String.Join(", ", h.Ports.Select(Function(p) $"{p.Port} {p.Service}".Trim()))))
+                                      String.Join(", ", h.Ports.Select(Function(p) $"{p.Port} {p.Service}".Trim())), h.ChangeText))
         Next
         Clipboard.SetText(sb.ToString())
         lblStatus.Text = $"{shown.Count} Zeilen in die Zwischenablage kopiert (für Excel/Doku)."
@@ -661,6 +737,7 @@ Public Class MainForm
         settings.Extra = txtExtra.Text.Trim()
         settings.ResolveDns = chkDns.Checked
         settings.NetBios = chkNetBios.Checked
+        settings.CompareWithLast = chkCompare.Checked
         settings.ShowAdvanced = chkAdvanced.Checked
         settings.ColumnWidths = list.ColumnWidths
         settings.Save()

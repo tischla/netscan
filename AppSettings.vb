@@ -9,6 +9,7 @@ Public Class AppSettings
     Public Property NetBios As Boolean = False
     Public Property ColumnWidths As String = ""
     Public Property ShowAdvanced As Boolean = False
+    Public Property CompareWithLast As Boolean = True
     Public Property ReportTitle As String = ""
     ' zuletzt gescannte Bereiche, neueste zuerst
     Public Property History As New List(Of String)
@@ -47,6 +48,7 @@ Public Class AppSettings
                     Case "NetBios" : s.NetBios = (v = "1")
                     Case "ColumnWidths" : s.ColumnWidths = v
                     Case "ShowAdvanced" : s.ShowAdvanced = (v = "1")
+                    Case "CompareWithLast" : s.CompareWithLast = (v = "1")
                     Case "ReportTitle" : s.ReportTitle = v
                     Case "History" : s.History = v.Split({"|"c}, StringSplitOptions.RemoveEmptyEntries).ToList()
                     Case "NmapPath" : s.NmapPath = v
@@ -70,6 +72,7 @@ Public Class AppSettings
                 "NetBios=" & If(NetBios, "1", "0"),
                 "ColumnWidths=" & ColumnWidths,
                 "ShowAdvanced=" & If(ShowAdvanced, "1", "0"),
+                "CompareWithLast=" & If(CompareWithLast, "1", "0"),
                 "ReportTitle=" & ReportTitle,
                 "History=" & String.Join("|", History),
                 "NmapPath=" & NmapPath,

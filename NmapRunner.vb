@@ -62,7 +62,17 @@ Public Class PortInfo
     End Function
 End Class
 
+Public Enum ChangeState
+    None        ' unverändert bzw. kein Vergleich
+    Pending     ' aus dem letzten Scan, noch nicht wieder gefunden
+    [New]       ' neu hinzugekommen
+    Changed     ' Ports oder MAC geändert
+    Gone        ' nicht mehr erreichbar
+End Enum
+
 Public Class HostInfo
+    Public Property Change As ChangeState = ChangeState.None
+    Public Property ChangeText As String = ""
     Public Property Ip As String = ""
     Public Property Hostname As String = ""
     Public Property Mac As String = ""
@@ -76,6 +86,30 @@ Public Class HostInfo
             Return If(Hostname <> "", Hostname, NetBiosName)
         End Get
     End Property
+
+    Public Function Clone() As HostInfo
+        Dim c = DirectCast(MemberwiseClone(), HostInfo)
+        c.Ports = Ports.Select(Function(p) New PortInfo With {.Port = p.Port, .Protocol = p.Protocol,
+                                                               .Service = p.Service, .Tunnel = p.Tunnel}).ToList()
+        Return c
+    End Function
+
+    ' Unterschiede zu einem früheren Stand als Text ("" = keine). Ports nur, wenn gleich gescannt wurde.
+    Public Function DiffTo(prev As HostInfo, comparePorts As Boolean) As String
+        Dim parts As New List(Of String)
+        If comparePorts Then
+            Dim now = Ports.Select(Function(p) p.Port & "/" & p.Protocol).ToList()
+            Dim before = prev.Ports.Select(Function(p) p.Port & "/" & p.Protocol).ToList()
+            Dim added = Ports.Where(Function(p) Not before.Contains(p.Port & "/" & p.Protocol)).Select(Function(p) p.Port.ToString()).ToList()
+            Dim removed = prev.Ports.Where(Function(p) Not now.Contains(p.Port & "/" & p.Protocol)).Select(Function(p) p.Port.ToString()).ToList()
+            If added.Count > 0 Then parts.Add("Port +" & String.Join(", +", added))
+            If removed.Count > 0 Then parts.Add("Port −" & String.Join(", −", removed))
+        End If
+        If Mac <> "" AndAlso prev.Mac <> "" AndAlso Not Mac.Equals(prev.Mac, StringComparison.OrdinalIgnoreCase) Then
+            parts.Add("MAC geändert (vorher " & prev.Mac & ")")
+        End If
+        Return String.Join("; ", parts)
+    End Function
 
     Public ReadOnly Property PortList As String
         Get
@@ -168,6 +202,26 @@ Public NotInheritable Class NmapRunner
     End Function
 
     ' Anzahl der Zieladressen über "nmap -sL" (listet nur, sendet keine Pakete). 0 = unbekannt.
+    ' Alle Zieladressen über "nmap -sL" (listet nur, sendet keine Pakete). Leer = unbekannt.
+    Public Shared Async Function ListTargetsAsync(nmapPath As String, target As String) As Task(Of HashSet(Of String))
+        Dim result As New HashSet(Of String)
+        Try
+            Dim psi As New ProcessStartInfo(nmapPath, "-sL -n " & target) With {
+                .UseShellExecute = False, .CreateNoWindow = True,
+                .RedirectStandardOutput = True, .RedirectStandardError = True}
+            Using p = Process.Start(psi)
+                Dim errTask = p.StandardError.ReadToEndAsync()
+                Dim output = Await p.StandardOutput.ReadToEndAsync()
+                Await errTask
+                For Each m As Match In Regex.Matches(output, "Nmap scan report for (?:\S+ \(([^)]+)\)|(\S+))")
+                    result.Add(If(m.Groups(1).Success, m.Groups(1).Value, m.Groups(2).Value).Trim())
+                Next
+            End Using
+        Catch
+        End Try
+        Return result
+    End Function
+
     Public Shared Async Function CountTargetsAsync(nmapPath As String, target As String) As Task(Of Integer)
         Try
             Dim psi As New ProcessStartInfo(nmapPath, "-sL -n " & target) With {

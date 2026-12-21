@@ -29,10 +29,11 @@ Public Class HostList
         Vendor = 3
         Ports = 4
         Kind = 5
+        Change = 6
     End Enum
 
-    Private Shared ReadOnly ColumnTitles As String() = {"Adresse / Port", "Name / Dienst", "MAC", "Hersteller", "Offene Ports / Link", "Typ"}
-    Private Shared ReadOnly DefaultWidths As Integer() = {170, 200, 135, 230, 300, 140}
+    Private Shared ReadOnly ColumnTitles As String() = {"Adresse / Port", "Name / Dienst", "MAC", "Hersteller", "Offene Ports / Link", "Typ", "Änderung"}
+    Private Shared ReadOnly DefaultWidths As Integer() = {170, 200, 135, 230, 280, 130, 200}
     Private Shared ReadOnly PortBack As Color = Color.FromArgb(246, 248, 252)
 
     Private ReadOnly entries As New Dictionary(Of String, Entry)
@@ -107,9 +108,15 @@ Public Class HostList
     Public Sub RefreshHost(h As HostInfo)
         Dim e As Entry = Nothing
         Dim isNew = Not entries.TryGetValue(h.Ip, e)
+        Dim replaced = False
         If isNew Then
             e = New Entry With {.Host = h}
             entries(h.Ip) = e
+        ElseIf e.Host IsNot h Then
+            ' gleiche IP, neues Objekt (z. B. Host aus dem letzten Scan wurde wieder gefunden)
+            e.Host = h
+            If h.Ports.Count = 0 Then e.Expanded = False
+            replaced = True
         End If
         e.Kind = DeviceTypes.Classify(h)
 
@@ -131,7 +138,7 @@ Public Class HostList
 
         Dim item = FindHostItem(h)
         Dim shouldShow = IsVisible(e)
-        If outOfOrder OrElse (item IsNot Nothing) <> shouldShow Then
+        If outOfOrder OrElse replaced OrElse (item IsNot Nothing) <> shouldShow Then
             Rebuild()
         ElseIf item IsNot Nothing Then
             FillHostItem(item, e)
@@ -224,14 +231,29 @@ Public Class HostList
     End Function
 
     Private Shared Function NewItem() As ListViewItem
-        Return New ListViewItem({"", "", "", "", "", ""})
+        Return New ListViewItem({"", "", "", "", "", "", ""})
     End Function
 
     Private Sub FillHostItem(item As ListViewItem, e As Entry)
         Dim h = e.Host
-        SetTexts(item, h.Ip, h.Name, h.Mac, h.Vendor, h.PortList, DeviceTypes.DisplayName(e.Kind))
-        item.ForeColor = If(h.Ports.Count = 0, Color.Gray, ForeColor)
-        item.BackColor = BackColor
+        SetTexts(item, h.Ip, h.Name, h.Mac, h.Vendor, h.PortList, DeviceTypes.DisplayName(e.Kind), h.ChangeText)
+        Select Case h.Change
+            Case ChangeState.New
+                item.BackColor = Color.FromArgb(220, 252, 231)
+                item.ForeColor = Color.FromArgb(21, 128, 61)
+            Case ChangeState.Gone
+                item.BackColor = Color.FromArgb(254, 226, 226)
+                item.ForeColor = Color.FromArgb(185, 28, 28)
+            Case ChangeState.Changed
+                item.BackColor = Color.FromArgb(254, 243, 199)
+                item.ForeColor = Color.FromArgb(146, 64, 14)
+            Case ChangeState.Pending
+                item.BackColor = BackColor
+                item.ForeColor = Color.Silver
+            Case Else
+                item.BackColor = BackColor
+                item.ForeColor = If(h.Ports.Count = 0, Color.Gray, ForeColor)
+        End Select
         If item.Tag Is Nothing Then item.Tag = New Row With {.Host = h}
         If item.ListView Is Me Then Invalidate(item.Bounds)
     End Sub
@@ -245,7 +267,7 @@ Public Class HostList
             Case PortAction.Telnet : link = "Telnet"
             Case Else : link = ""
         End Select
-        SetTexts(item, p.Port & "/" & p.Protocol, p.Service, "", "", link, "")
+        SetTexts(item, p.Port & "/" & p.Protocol, p.Service, "", "", link, "", "")
         item.ForeColor = If(p.Action <> PortAction.None, Color.MediumBlue, ForeColor)
         item.BackColor = PortBack
         item.Tag = New Row With {.Host = h, .Port = p}
@@ -303,6 +325,7 @@ Public Class HostList
             Case Col.Name : Return e.Host.Name
             Case Col.Vendor : Return e.Host.Vendor
             Case Col.Kind : Return DeviceTypes.DisplayName(e.Kind)
+            Case Col.Change : Return If(e.Host.Change = ChangeState.None, "", CInt(e.Host.Change) & e.Host.ChangeText)
             Case Else : Return ""
         End Select
     End Function
@@ -355,7 +378,7 @@ Public Class HostList
         If filterTerms.Length = 0 Then Return True
         Dim h = e.Host
         Dim hay = String.Join(" ", h.Ip, h.Name, h.Mac, h.Mac.Replace(":", ""), h.Vendor,
-                              DeviceTypes.DisplayName(e.Kind),
+                              DeviceTypes.DisplayName(e.Kind), h.ChangeText,
                               String.Join(" ", h.Ports.Select(Function(p) p.Port & "/" & p.Protocol & " " & p.Service))).ToLowerInvariant()
         Dim macHex = h.Mac.Replace(":", "").ToLowerInvariant()
         Return filterTerms.All(Function(t) hay.Contains(t) OrElse (macHex <> "" AndAlso IsMacLike(t) AndAlso
