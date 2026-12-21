@@ -42,6 +42,9 @@ Public Class MainForm
     Private ReadOnly list As New HostList With {.Dock = DockStyle.Fill}
     Private ReadOnly lblStatus As New ToolStripStatusLabel With {.Spring = True, .TextAlign = ContentAlignment.MiddleLeft, .Text = "Bereit"}
     Private ReadOnly progBar As New ToolStripProgressBar With {.Width = 220, .Maximum = 1000, .Visible = False}
+    Private ReadOnly lblNames As New ToolStripStatusLabel With {.Text = "Namen", .Visible = False}
+    Private ReadOnly namesBar As New ToolStripProgressBar With {.Width = 90, .Style = ProgressBarStyle.Marquee,
+                                                                .MarqueeAnimationSpeed = 30, .Visible = False}
     Private ReadOnly ctxMenu As New ContextMenuStrip()
     Private ReadOnly tips As New ToolTip()
 
@@ -79,6 +82,8 @@ Public Class MainForm
 
         Dim status As New StatusStrip()
         status.Items.Add(lblStatus)
+        status.Items.Add(lblNames)
+        status.Items.Add(namesBar)
         status.Items.Add(progBar)
 
         ' Reihenfolge wichtig: Fill zuerst, oberste Zeile zuletzt
@@ -124,9 +129,8 @@ Public Class MainForm
         tips.SetToolTip(txtCmd, "Der ausgeführte nmap-Befehl – kann direkt in Zenmap/cmd verwendet werden")
 
         SetupButtonIcons()
+        lblHelp.AutoSize = False   ' volle Breite; Höhe wird beim Einblenden aus dem Text berechnet
         lblHelp.Text = HelpText
-        lblHelp.Height = lblHelp.PreferredHeight
-        lblHelp.AutoSize = False   ' volle Breite, Höhe passend zum Text
         LoadHistory()
         cboTarget.Text = settings.Target
         txtPorts.Text = settings.Ports
@@ -145,7 +149,11 @@ Public Class MainForm
         AddHandler btnReport.Click, AddressOf OnReport
         AddHandler btnSaveXml.Click, AddressOf OnSaveXml
         AddHandler chkAdvanced.CheckedChanged, Sub() pnlAdvanced.Visible = chkAdvanced.Checked
-        AddHandler chkHelp.CheckedChanged, Sub() lblHelp.Visible = chkHelp.Checked
+        AddHandler chkHelp.CheckedChanged, Sub()
+                                               lblHelp.Height = TextRenderer.MeasureText(lblHelp.Text, lblHelp.Font).Height +
+                                                                lblHelp.Padding.Vertical + 4
+                                               lblHelp.Visible = chkHelp.Checked
+                                           End Sub
         AddHandler btnNmapPath.Click, AddressOf OnChooseNmap
         AddHandler list.PortActivated, AddressOf Execute
         AddHandler list.MouseUp, AddressOf OnListMouseUp
@@ -208,10 +216,10 @@ Public Class MainForm
         "  10.1.1.1,5,9               einzelne Adressen (Komma ohne Leerzeichen)" & vbCrLf &
         "  10.1.1.0/24; 10.1.2.0/24   mehrere Bereiche: mit ; oder Leerzeichen oder "", "" trennen" & vbCrLf &
         "  miniserver.local           Hostname" & vbCrLf &
-        "Ports    22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
-        "Filter   IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
+        "Ports      22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
+        "Filter     IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
         "Vergleich  grün = neu, rot = nicht mehr erreichbar, orange = geändert, grau = wird noch geprüft" & vbCrLf &
-        "Tasten   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
+        "Tasten     Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
 
     Private Sub SetupButtonIcons()
         Dim sz As Integer
@@ -233,6 +241,12 @@ Public Class MainForm
         setIcon(chkHelp, ButtonIcons.Kind.Help)
         setIcon(btnNmapPath, ButtonIcons.Kind.Folder)
         btnScan.Font = New Font(btnScan.Font, FontStyle.Bold)
+        ' CheckBoxen im Button-Stil berücksichtigen das Bild bei AutoSize nicht -> Breite selbst setzen
+        For Each cb In New CheckBox() {chkAdvanced, chkHelp}
+            cb.AutoSize = False
+            cb.Width = TextRenderer.MeasureText(cb.Text, cb.Font).Width + sz + 24
+            cb.Height = btnScan.PreferredSize.Height
+        Next
     End Sub
 
     Private Shared Function MkLabel(t As String) As Label
@@ -519,6 +533,12 @@ Public Class MainForm
             End If
         End If
         lblStatus.Text = t & scanHint
+        ' Laufanzeige für die Namensauflösung
+        Dim namesRunning = resolveNames AndAlso pendingNames > 0
+        If namesBar.Visible <> namesRunning Then
+            namesBar.Visible = namesRunning
+            lblNames.Visible = namesRunning
+        End If
     End Sub
 
     ''' <summary>Host anlegen oder ergänzen und in der Liste aktualisieren.</summary>
