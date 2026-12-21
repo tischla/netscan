@@ -7,6 +7,7 @@ Public Class AppSettings
     Public Property Extra As String = "-PE"
     Public Property ResolveDns As Boolean = False
     Public Property NetBios As Boolean = False
+    Public Property ColumnWidths As String = ""
     Public Property NmapPath As String = ""
     Public Property SshUser As String = ""
 
@@ -32,6 +33,7 @@ Public Class AppSettings
                     Case "Extra" : s.Extra = v
                     Case "ResolveDns" : s.ResolveDns = (v = "1")
                     Case "NetBios" : s.NetBios = (v = "1")
+                    Case "ColumnWidths" : s.ColumnWidths = v
                     Case "NmapPath" : s.NmapPath = v
                     Case "SshUser" : s.SshUser = v
                 End Select
@@ -51,6 +53,7 @@ Public Class AppSettings
                 "Extra=" & Extra,
                 "ResolveDns=" & If(ResolveDns, "1", "0"),
                 "NetBios=" & If(NetBios, "1", "0"),
+                "ColumnWidths=" & ColumnWidths,
                 "NmapPath=" & NmapPath,
                 "SshUser=" & SshUser
             })

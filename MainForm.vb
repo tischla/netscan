@@ -18,7 +18,7 @@ Public Class MainForm
     Private ReadOnly btnCopy As New Button With {.Text = "Liste kopieren", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnSaveXml As New Button With {.Text = "XML speichern …", .AutoSize = True, .Enabled = False}
     Private ReadOnly txtCmd As New TextBox With {.ReadOnly = True, .Dock = DockStyle.Fill}
-    Private ReadOnly tree As New TreeView With {.Dock = DockStyle.Fill, .HideSelection = False, .Font = New Font("Consolas", 10.0F)}
+    Private ReadOnly list As New HostList With {.Dock = DockStyle.Fill}
     Private ReadOnly lblStatus As New ToolStripStatusLabel With {.Spring = True, .TextAlign = ContentAlignment.MiddleLeft, .Text = "Bereit"}
     Private ReadOnly ctxMenu As New ContextMenuStrip()
     Private ReadOnly tips As New ToolTip()
@@ -47,7 +47,7 @@ Public Class MainForm
         status.Items.Add(lblStatus)
 
         ' Reihenfolge wichtig: Fill zuerst, oberste Zeile zuletzt
-        Controls.Add(tree)
+        Controls.Add(list)
         Controls.Add(status)
         Controls.Add(row3)
         Controls.Add(row2)
@@ -79,14 +79,15 @@ Public Class MainForm
         txtExtra.Text = settings.Extra
         chkDns.Checked = settings.ResolveDns
         chkNetBios.Checked = settings.NetBios
+        list.ColumnWidths = settings.ColumnWidths
 
         AddHandler btnScan.Click, AddressOf OnScan
         AddHandler btnCancel.Click, Sub() cts?.Cancel()
         AddHandler btnCopy.Click, AddressOf OnCopy
         AddHandler btnSaveXml.Click, AddressOf OnSaveXml
-        AddHandler tree.NodeMouseDoubleClick, AddressOf OnNodeDoubleClick
-        AddHandler tree.NodeMouseClick, AddressOf OnNodeClick
-        AddHandler tree.KeyDown, AddressOf OnTreeKeyDown
+        AddHandler list.PortActivated, AddressOf Execute
+        AddHandler list.MouseUp, AddressOf OnListMouseUp
+        AddHandler list.KeyDown, AddressOf OnListKeyDown
         AddHandler FormClosing, AddressOf MainForm_FormClosing
     End Sub
 
@@ -137,7 +138,7 @@ Public Class MainForm
         txtCmd.Text = $"""{nmap}"" {args}"
 
         SetBusy(True)
-        tree.Nodes.Clear()
+        list.ClearHosts()
         live.Clear()
         lastHosts.Clear()
         lastXml = ""
@@ -160,7 +161,7 @@ Public Class MainForm
             Await Task.Delay(150) ' letzte Live-Meldungen abarbeiten lassen
 
             If res.Cancelled Then
-                lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
+                lastHosts = live.Values.OrderBy(Function(x) x.SortKey).ToList()
                 scanSummary = $"Abgebrochen – {lastHosts.Count} Hosts bis dahin gefunden"
                 Return
             End If
@@ -176,8 +177,7 @@ Public Class MainForm
                 MergeHost(h)
             Next
             lastXml = xmlPath
-            lastHosts = live.Values.Select(Function(x) x.Host).OrderBy(Function(x) x.SortKey).ToList()
-            RefreshTexts()
+            lastHosts = live.Values.OrderBy(Function(x) x.SortKey).ToList()
             scanSummary = $"Scan fertig: {lastHosts.Count} Hosts aktiv – Dauer {sw.Elapsed.TotalSeconds:0} s – {DateTime.Now:HH:mm:ss}"
             If res.StdErr.Trim() <> "" Then
                 scanHint = "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
@@ -202,12 +202,7 @@ Public Class MainForm
 
     ' ------------------------------------------------------------ Live-Baum
 
-    Private Class LiveEntry
-        Public Host As HostInfo
-        Public Node As TreeNode
-    End Class
-
-    Private ReadOnly live As New Dictionary(Of String, LiveEntry)
+    Private ReadOnly live As New Dictionary(Of String, HostInfo)
     Private scanPercent As String = ""
     Private resolveNames As Boolean
     Private scanId As Integer
@@ -224,7 +219,6 @@ Public Class MainForm
         Dim h As New HostInfo With {.Ip = u.Ip, .Hostname = u.Hostname, .Mac = u.Mac, .Vendor = u.Vendor}
         If u.Port IsNot Nothing Then h.Ports.Add(u.Port)
         MergeHost(h)
-        RefreshTexts()
         UpdateStatus()
     End Sub
 
@@ -253,26 +247,18 @@ Public Class MainForm
         lblStatus.Text = t & scanHint
     End Sub
 
-    ''' <summary>Host anlegen oder ergänzen; Baum-Knoten sortiert einfügen.</summary>
+    ''' <summary>Host anlegen oder ergänzen und in der Liste aktualisieren.</summary>
     Private Sub MergeHost(src As HostInfo)
-        Dim e As LiveEntry = Nothing
-        If Not live.TryGetValue(src.Ip, e) Then
-            e = New LiveEntry With {.Host = New HostInfo With {.Ip = src.Ip}}
-            e.Node = New TreeNode(src.Ip) With {.Tag = e.Host, .ForeColor = Color.Gray}
-            Dim idx = 0
-            Dim key = e.Host.SortKey
-            While idx < tree.Nodes.Count AndAlso DirectCast(tree.Nodes(idx).Tag, HostInfo).SortKey < key
-                idx += 1
-            End While
-            tree.Nodes.Insert(idx, e.Node)
-            live(src.Ip) = e
+        Dim h As HostInfo = Nothing
+        If Not live.TryGetValue(src.Ip, h) Then
+            h = New HostInfo With {.Ip = src.Ip}
+            live(src.Ip) = h
             If resolveNames Then
                 pendingNames += 1
-                ResolveName(e.Host, scanId)
+                ResolveName(h, scanId)
             End If
         End If
 
-        Dim h = e.Host
         If src.Hostname <> "" Then h.Hostname = src.Hostname
         If src.NetBiosName <> "" Then h.NetBiosName = src.NetBiosName
         If src.Mac <> "" AndAlso h.Mac = "" Then
@@ -288,36 +274,12 @@ Public Class MainForm
             If existing Is Nothing Then
                 h.Ports.Add(p)
                 h.Ports.Sort(Function(a, b) a.Port.CompareTo(b.Port))
-                Dim pn As New TreeNode(p.DisplayText(h.Ip)) With {.Tag = p}
-                If p.Action <> PortAction.None Then pn.ForeColor = Color.MediumBlue
-                e.Node.Nodes.Insert(h.Ports.IndexOf(p), pn)
-                e.Node.ForeColor = tree.ForeColor
-            ElseIf p.Service <> "" AndAlso existing.Service <> p.Service Then
+            ElseIf p.Service <> "" Then
                 existing.Service = p.Service
                 existing.Tunnel = p.Tunnel
-                For Each pn As TreeNode In e.Node.Nodes
-                    If pn.Tag Is existing Then
-                        pn.Text = existing.DisplayText(h.Ip)
-                        pn.ForeColor = If(existing.Action <> PortAction.None, Color.MediumBlue, tree.ForeColor)
-                    End If
-                Next
             End If
         Next
-    End Sub
-
-    ''' <summary>Alle Host-Zeilen neu formatieren (Spaltenbreiten ändern sich mit neuen Daten).</summary>
-    Private Sub RefreshTexts()
-        If live.Count = 0 Then Return
-        Dim hosts = live.Values.Select(Function(x) x.Host).ToList()
-        Dim nameW = Math.Min(30, hosts.Max(Function(x) x.Name.Length))
-        Dim showMac = hosts.Any(Function(x) x.Mac <> "")
-        Dim vendorW = If(showMac, Math.Min(28, hosts.Max(Function(x) x.Vendor.Length)), 0)
-        tree.BeginUpdate()
-        For Each e In live.Values
-            Dim t = e.Host.FormatLine(nameW, showMac, vendorW)
-            If e.Node.Text <> t Then e.Node.Text = t
-        Next
-        tree.EndUpdate()
+        list.RefreshHost(h)
     End Sub
 
     ''' <summary>
@@ -336,7 +298,7 @@ Public Class MainForm
             If forScan <> scanId Then Return ' inzwischen neuer Scan gestartet
             h.Hostname = name
             found = True
-            RefreshTexts()
+            list.RefreshHost(h)
         Catch
             ' kein Name gefunden
         Finally
@@ -349,40 +311,23 @@ Public Class MainForm
         End Try
     End Sub
 
-    ' ------------------------------------------------------------ Baum-Bedienung
+    ' ------------------------------------------------------------ Listen-Bedienung
 
-    Private Sub OnNodeDoubleClick(sender As Object, e As TreeNodeMouseClickEventArgs)
-        Dim p = TryCast(e.Node.Tag, PortInfo)
-        If p IsNot Nothing Then Execute(DirectCast(e.Node.Parent.Tag, HostInfo), p)
-    End Sub
-
-    Private Sub OnTreeExpandAll(expand As Boolean)
-        tree.BeginUpdate()
-        If expand Then tree.ExpandAll() Else tree.CollapseAll()
-        tree.EndUpdate()
-    End Sub
-
-    Private Sub OnTreeKeyDown(sender As Object, e As KeyEventArgs)
-        If tree.SelectedNode Is Nothing Then Return
-        If e.KeyCode = Keys.Enter Then
-            Dim p = TryCast(tree.SelectedNode.Tag, PortInfo)
-            If p IsNot Nothing Then Execute(DirectCast(tree.SelectedNode.Parent.Tag, HostInfo), p)
-            e.Handled = True
-        ElseIf e.Control AndAlso e.KeyCode = Keys.C Then
-            Clipboard.SetText(HostOf(tree.SelectedNode).Ip)
+    Private Sub OnListKeyDown(sender As Object, e As KeyEventArgs)
+        Dim r = list.SelectedRow
+        If r Is Nothing Then Return
+        If e.Control AndAlso e.KeyCode = Keys.C Then
+            Clipboard.SetText(r.Host.Ip)
             e.Handled = True
         End If
     End Sub
 
-    Private Shared Function HostOf(node As TreeNode) As HostInfo
-        Return If(TypeOf node.Tag Is HostInfo, DirectCast(node.Tag, HostInfo), DirectCast(node.Parent.Tag, HostInfo))
-    End Function
-
-    Private Sub OnNodeClick(sender As Object, e As TreeNodeMouseClickEventArgs)
+    Private Sub OnListMouseUp(sender As Object, e As MouseEventArgs)
         If e.Button <> MouseButtons.Right Then Return
-        tree.SelectedNode = e.Node
-        Dim h = HostOf(e.Node)
-        Dim selPort = TryCast(e.Node.Tag, PortInfo)
+        Dim r = list.RowAt(e.Location)
+        If r Is Nothing Then Return
+        Dim h = r.Host
+        Dim selPort = r.Port
 
         ctxMenu.Items.Clear()
         For Each p In h.Ports.Where(Function(x) x.Action <> PortAction.None)
@@ -405,13 +350,14 @@ Public Class MainForm
         AddMenu("RDP-Verbindung", Sub() StartProc("mstsc.exe", "/v:" & h.Ip))
         AddMenu("Ping -t", Sub() StartProc("cmd.exe", "/k ping -t " & h.Ip))
         ctxMenu.Items.Add(New ToolStripSeparator())
-        AddMenu("Alle aufklappen", Sub() OnTreeExpandAll(True))
-        AddMenu("Alle zuklappen", Sub() OnTreeExpandAll(False))
+        AddMenu("Alle aufklappen", Sub() list.ExpandAll(True))
+        AddMenu("Alle zuklappen", Sub() list.ExpandAll(False))
         ctxMenu.Items.Add(New ToolStripSeparator())
         AddMenu("IP kopieren", Sub() Clipboard.SetText(h.Ip))
+        If h.Name <> "" Then AddMenu("Name kopieren", Sub() Clipboard.SetText(h.Name))
         If h.Mac <> "" Then AddMenu("MAC kopieren", Sub() Clipboard.SetText(h.Mac))
-        AddMenu("Zeile kopieren", Sub() Clipboard.SetText(h.DisplayText))
-        ctxMenu.Show(tree, e.Location)
+        AddMenu("Zeile kopieren", Sub() Clipboard.SetText(String.Join(vbTab, h.Ip, h.Name, h.Mac, h.Vendor, h.PortList)))
+        ctxMenu.Show(list, e.Location)
     End Sub
 
     Private Sub Execute(h As HostInfo, p As PortInfo)
@@ -491,6 +437,7 @@ Public Class MainForm
         settings.Extra = txtExtra.Text.Trim()
         settings.ResolveDns = chkDns.Checked
         settings.NetBios = chkNetBios.Checked
+        settings.ColumnWidths = list.ColumnWidths
         settings.Save()
     End Sub
 End Class

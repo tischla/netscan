@@ -14,8 +14,9 @@ Doppelklick auf einen Port öffnet die passende Verbindung:
 Hosts erscheinen schon während des Scans (offene Ports sofort, übrige Hosts gruppenweise).
 Am Ende wird das vollständige nmap-XML übernommen.
 
-Der Baum startet eingeklappt; ein „+“ gibt es nur bei Hosts mit offenen Ports.
-Spalten je Host: IP, Name (DNS oder NetBIOS), MAC, Hersteller, offene Ports.
+Die Liste hat verschiebbare Spalten (Adresse, Name, MAC, Hersteller, Ports/Link); die Breiten werden gespeichert.
+Hosts sind eingeklappt; ein „+“ gibt es nur bei Hosts mit offenen Ports.
+Aufklappen per Klick auf „+“, Doppelklick auf die Host-Zeile, Enter oder Pfeil rechts/links.
 
 Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, IP kopieren.
 "Liste kopieren" legt eine Tabelle (Tab-getrennt) in die Zwischenablage, für Excel oder die Übergabedoku.
