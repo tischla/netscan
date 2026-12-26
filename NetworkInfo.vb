@@ -89,7 +89,17 @@ Public NotInheritable Class NetworkInfo
                 End Select
                 If e.Kind = Group.Virtual Then prio += 100
                 e.Priority = prio
-                If Not result.Any(Function(x) x.Cidr = e.Cidr) Then result.Add(e)
+                ' gleiches Netz über mehrere Adapter (z. B. LAN und WLAN am selben Router): eine Zeile, beide Adapter nennen
+                Dim existing = result.FirstOrDefault(Function(x) x.Cidr = e.Cidr)
+                If existing Is Nothing Then
+                    result.Add(e)
+                Else
+                    existing.AdapterName &= " + " & e.AdapterName
+                    existing.OwnIp &= ", " & e.OwnIp
+                    existing.AdapterDesc &= vbCrLf & e.AdapterDesc
+                    existing.HasGateway = existing.HasGateway OrElse e.HasGateway
+                    existing.Priority = Math.Min(existing.Priority, e.Priority)
+                End If
             Next
         Next
 
