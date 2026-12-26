@@ -1,6 +1,8 @@
 # Änderungen
 
-## 1.1.1
+## 1.2.0
+- Schaltfläche „Netzwerke“: Netze dieses PCs zur Auswahl – LAN/WLAN zuerst, dann über VPN geroutete Netze, zuletzt virtuelle (Hyper-V, WSL, Docker); Strg+Klick fügt hinzu
+- Optional beim Start das aktuelle Netz eintragen
 - Leere Zeile in der Eingabeleiste bei schmalem Fenster behoben
 
 ## 1.1.0

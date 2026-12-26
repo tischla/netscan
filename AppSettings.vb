@@ -11,6 +11,7 @@ Public Class AppSettings
     Public Property ShowAdvanced As Boolean = False
     Public Property CompareWithLast As Boolean = True
     Public Property CheckUpdates As Boolean = True
+    Public Property PrefillNetwork As Boolean = False
     Public Property ReportTitle As String = ""
     ' zuletzt gescannte Bereiche, neueste zuerst
     Public Property History As New List(Of String)
@@ -51,6 +52,7 @@ Public Class AppSettings
                     Case "ShowAdvanced" : s.ShowAdvanced = (v = "1")
                     Case "CompareWithLast" : s.CompareWithLast = (v = "1")
                     Case "CheckUpdates" : s.CheckUpdates = (v = "1")
+                    Case "PrefillNetwork" : s.PrefillNetwork = (v = "1")
                     Case "ReportTitle" : s.ReportTitle = v
                     Case "History" : s.History = v.Split({"|"c}, StringSplitOptions.RemoveEmptyEntries).ToList()
                     Case "NmapPath" : s.NmapPath = v
@@ -76,6 +78,7 @@ Public Class AppSettings
                 "ShowAdvanced=" & If(ShowAdvanced, "1", "0"),
                 "CompareWithLast=" & If(CompareWithLast, "1", "0"),
                 "CheckUpdates=" & If(CheckUpdates, "1", "0"),
+                "PrefillNetwork=" & If(PrefillNetwork, "1", "0"),
                 "ReportTitle=" & ReportTitle,
                 "History=" & String.Join("|", History),
                 "NmapPath=" & NmapPath,

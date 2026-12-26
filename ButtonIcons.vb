@@ -16,6 +16,7 @@ Public NotInheritable Class ButtonIcons
         Settings
         Folder
         Help
+        Network
     End Enum
 
     Public Shared Function Create(k As Kind, size As Integer) As Bitmap
@@ -87,6 +88,18 @@ Public NotInheritable Class ButtonIcons
                         g.FillPolygon(d, {New PointF(1.5F, 3), New PointF(6, 3), New PointF(7.5F, 4.5F), New PointF(14.5F, 4.5F),
                                           New PointF(14.5F, 13.5F), New PointF(1.5F, 13.5F)})
                         g.FillPolygon(b, {New PointF(1.5F, 6.5F), New PointF(14.5F, 6.5F), New PointF(14.5F, 13.5F), New PointF(1.5F, 13.5F)})
+                    End Using
+
+                Case Kind.Network
+                    Dim c = Color.FromArgb(13, 148, 136)
+                    Using p As New Pen(c, 1.4F), b As New SolidBrush(c)
+                        g.DrawLine(p, 8, 4.5F, 8, 8)
+                        g.DrawLine(p, 3.5F, 8, 12.5F, 8)
+                        g.DrawLine(p, 3.5F, 8, 3.5F, 11)
+                        g.DrawLine(p, 12.5F, 8, 12.5F, 11)
+                        g.FillRectangle(b, 5.5F, 1, 5, 4)
+                        g.FillRectangle(b, 1, 10.5F, 5, 4)
+                        g.FillRectangle(b, 10, 10.5F, 5, 4)
                     End Using
 
                 Case Kind.Help

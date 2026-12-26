@@ -28,6 +28,10 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
 "XML speichern" sichert das nmap-Ergebnis.
 
 ## Weitere Funktionen
+- **Netzwerke ▾:** listet die Netze dieses PCs – LAN/WLAN mit Gateway zuerst (★), dann über VPN geroutete Netze
+  (z. B. FortiClient-Split-Tunnel, aus `route print`), zuletzt virtuelle Netze (Hyper-V, WSL, Docker).
+  Klick übernimmt das Netz, Strg+Klick fügt es hinzu; bei großen Netzen wird zusätzlich das eigene /24 angeboten.
+  Optional wird beim Start das erste Netz eingetragen.
 - **Mehrere Bereiche:** durch Leerzeichen, `;` oder `, ` trennen, z. B. `10.1.1.0/24; 10.1.2.0/24`.
 - **Verlauf:** die letzten 30 Bereiche werden gespeichert und beim Tippen vorgeschlagen (Pfeil = Liste).
 - **Fortschrittsbalken:** Zieladressen werden vorab per `nmap -sL` gezählt (sendet keine Pakete).

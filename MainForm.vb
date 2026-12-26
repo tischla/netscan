@@ -10,12 +10,14 @@ Public Class MainForm
 
     ' ------------------------------------------------------------ Steuerelemente
 
-    Private ReadOnly cboTarget As New ComboBox With {.Width = 320, .DropDownStyle = ComboBoxStyle.DropDown,
+    Private ReadOnly cboTarget As New ComboBox With {.Width = 290, .DropDownStyle = ComboBoxStyle.DropDown,
                                                      .AutoCompleteMode = AutoCompleteMode.SuggestAppend,
                                                      .AutoCompleteSource = AutoCompleteSource.ListItems,
                                                      .MaxDropDownItems = 15}
-    Private ReadOnly txtPorts As New TextBox With {.Width = 300}
-    Private ReadOnly txtFilter As New TextBox With {.Width = 200}
+    Private ReadOnly btnNetworks As New Button With {.Text = "Netzwerke ▾", .AutoSize = True, .Margin = New Padding(0, 2, 6, 0)}
+    Private ReadOnly netMenu As New ContextMenuStrip With {.ShowCheckMargin = True, .ShowImageMargin = False}
+    Private ReadOnly txtPorts As New TextBox With {.Width = 260}
+    Private ReadOnly txtFilter As New TextBox With {.Width = 170}
     Private ReadOnly lblFilterCount As New Label With {.AutoSize = True, .Visible = False, .Margin = New Padding(3, 7, 3, 0), .ForeColor = Color.DimGray}
     Private ReadOnly chkDns As New CheckBox With {.Text = "Namen auflösen", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
     Private ReadOnly chkNetBios As New CheckBox With {.Text = "NetBIOS (Name/MAC)", .AutoSize = True, .Margin = New Padding(6, 6, 6, 0)}
@@ -70,7 +72,7 @@ Public Class MainForm
         End Try
 
         Dim row1 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 4, 4, 0)}
-        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), cboTarget, MkLabel("Ports:"), txtPorts,
+        row1.Controls.AddRange(New Control() {MkLabel("Bereich:"), cboTarget, btnNetworks, MkLabel("Ports:"), txtPorts,
                                               MkLabel("   Filter:"), txtFilter, lblFilterCount})
 
         Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
@@ -106,6 +108,8 @@ Public Class MainForm
             "z. B. 10.1.1.0/24   oder   10.1.1.1-50" & vbCrLf &
             "Mehrere Bereiche mit Leerzeichen oder ; trennen: 10.1.1.0/24; 10.1.2.0/24" & vbCrLf &
             "Frühere Bereiche werden beim Tippen vorgeschlagen (Liste über den Pfeil).")
+        tips.SetToolTip(btnNetworks, "Netze dieses PCs auswählen (LAN/WLAN zuerst, dann VPN, dann virtuelle Netze)." & vbCrLf &
+                                     "Strg+Klick auf ein Netz fügt es zum Bereich hinzu.")
         tips.SetToolTip(txtPorts, "TCP-Ports, Komma-getrennt, Bereiche mit -   (leer = nmap-Standard Top 1000)")
         tips.SetToolTip(txtExtra,
             "Zusätzliche nmap-Optionen (Host-Erkennung)" & vbCrLf &
@@ -137,6 +141,13 @@ Public Class MainForm
         lblHelp.Text = HelpText
         LoadHistory()
         cboTarget.Text = settings.Target
+        If settings.PrefillNetwork Then
+            Try
+                Dim first = NetworkInfo.GetNetworks().FirstOrDefault(Function(n) n.Kind = NetworkInfo.Group.Local)
+                If first IsNot Nothing Then cboTarget.Text = first.Cidr
+            Catch
+            End Try
+        End If
         txtPorts.Text = settings.Ports
         txtExtra.Text = settings.Extra
         chkDns.Checked = settings.ResolveDns
@@ -163,6 +174,7 @@ Public Class MainForm
                                                lblHelp.Visible = chkHelp.Checked
                                            End Sub
         AddHandler btnNmapPath.Click, AddressOf OnChooseNmap
+        AddHandler btnNetworks.Click, AddressOf OnNetworksClick
         AddHandler list.PortActivated, AddressOf Execute
         AddHandler list.MouseUp, AddressOf OnListMouseUp
         AddHandler list.KeyDown, AddressOf OnListKeyDown
@@ -212,6 +224,70 @@ Public Class MainForm
         End If
     End Sub
 
+    ' ------------------------------------------------------------ Netzwerk-Auswahl
+
+    Private Sub OnNetworksClick(sender As Object, e As EventArgs)
+        Dim nets As List(Of NetworkInfo.Entry)
+        Try
+            Cursor = Cursors.WaitCursor
+            nets = NetworkInfo.GetNetworks()
+        Catch ex As Exception
+            nets = New List(Of NetworkInfo.Entry)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+
+        netMenu.Items.Clear()
+        Dim mono As New Font("Consolas", 9.0F)
+        Dim groups = {
+            (NetworkInfo.Group.Local, "Netze dieses PCs (LAN / WLAN)"),
+            (NetworkInfo.Group.Vpn, "Über VPN erreichbar"),
+            (NetworkInfo.Group.Virtual, "Virtuelle Netze (Hyper-V, WSL, Docker …)")}
+        For Each grp In groups
+            Dim items = nets.Where(Function(n) n.Kind = grp.Item1).ToList()
+            If items.Count = 0 Then Continue For
+            If netMenu.Items.Count > 0 Then netMenu.Items.Add(New ToolStripSeparator())
+            netMenu.Items.Add(New ToolStripMenuItem(grp.Item2) With {.Enabled = False, .Font = New Font(netMenu.Font, FontStyle.Bold)})
+            For Each n In items
+                AddNetItem(n.Label & If(n.AddressCount > 1024, $"  ({n.AddressCount:N0} Adressen!)", ""),
+                           n.Cidr, $"{n.AdapterDesc}{vbCrLf}{n.AddressCount:N0} Adressen", mono,
+                           If(grp.Item1 = NetworkInfo.Group.Virtual, Color.Gray, SystemColors.ControlText))
+                ' großes Netz: zusätzlich nur das eigene /24 anbieten
+                If n.Prefix < 24 AndAlso n.OwnIp <> "" Then
+                    Dim own24 = NetworkInfo.NetworkOf(Net.IPAddress.Parse(n.OwnIp), 24) & "/24"
+                    AddNetItem("   └ nur eigenes /24: " & own24, own24, "254 Adressen", mono, SystemColors.ControlText)
+                End If
+            Next
+        Next
+        If netMenu.Items.Count = 0 Then
+            netMenu.Items.Add(New ToolStripMenuItem("Keine aktiven IPv4-Netze gefunden") With {.Enabled = False})
+        End If
+
+        netMenu.Items.Add(New ToolStripSeparator())
+        Dim prefill As New ToolStripMenuItem("Beim Start das erste Netz eintragen") With {.Checked = settings.PrefillNetwork, .CheckOnClick = True}
+        AddHandler prefill.CheckedChanged, Sub() settings.PrefillNetwork = prefill.Checked
+        netMenu.Items.Add(prefill)
+        netMenu.Items.Add(New ToolStripMenuItem("Strg+Klick: Netz zum Bereich hinzufügen") With {.Enabled = False})
+        netMenu.Show(btnNetworks, New Point(0, btnNetworks.Height))
+    End Sub
+
+    Private Sub AddNetItem(text As String, cidr As String, tip As String, f As Font, color As Color)
+        Dim it As New ToolStripMenuItem(text) With {.Font = f, .ToolTipText = tip, .ForeColor = color}
+        AddHandler it.Click, Sub()
+                                 Dim current = cboTarget.Text.Trim()
+                                 If (ModifierKeys And Keys.Control) = Keys.Control AndAlso current <> "" Then
+                                     If Not NmapRunner.NormalizeTarget(current).Split(" "c).Contains(cidr) Then
+                                         cboTarget.Text = current & "; " & cidr
+                                     End If
+                                 Else
+                                     cboTarget.Text = cidr
+                                 End If
+                                 cboTarget.Focus()
+                                 cboTarget.SelectionStart = cboTarget.Text.Length
+                             End Sub
+        netMenu.Items.Add(it)
+    End Sub
+
     Private Sub ShowAbout()
         Using f As New AboutForm(NmapRunner.FindNmap(settings.NmapPath), latestRelease)
             f.ShowDialog(Me)
@@ -242,7 +318,7 @@ Public Class MainForm
     End Sub
 
     Private Const HelpText As String =
-        "Bereich – Beispiele" & vbCrLf &
+        "Bereich – Beispiele   (Schaltfläche ""Netzwerke"" listet die Netze dieses PCs)" & vbCrLf &
         "  10.1.1.0/24                ganzes Netz (256 Adressen)" & vbCrLf &
         "  10.1.1.1-50                Adressen 1 bis 50" & vbCrLf &
         "  10.1.1-3.1-254             Netze 10.1.1.x bis 10.1.3.x" & vbCrLf &
@@ -273,6 +349,7 @@ Public Class MainForm
         setIcon(chkAdvanced, ButtonIcons.Kind.Settings)
         setIcon(chkHelp, ButtonIcons.Kind.Help)
         setIcon(btnNmapPath, ButtonIcons.Kind.Folder)
+        setIcon(btnNetworks, ButtonIcons.Kind.Network)
         btnScan.Font = New Font(btnScan.Font, FontStyle.Bold)
         ' CheckBoxen im Button-Stil berücksichtigen das Bild bei AutoSize nicht -> Breite selbst setzen
         For Each cb In New CheckBox() {chkAdvanced, chkHelp}
