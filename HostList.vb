@@ -267,7 +267,7 @@ Public Class HostList
             Case PortAction.Telnet : link = "Telnet"
             Case Else : link = ""
         End Select
-        SetTexts(item, p.Port & "/" & p.Protocol, p.Service, "", "", link, "", "")
+        SetTexts(item, p.Port & "/" & p.Protocol, p.ServiceText, "", "", link, "", "")
         item.ForeColor = If(p.Action <> PortAction.None, Color.MediumBlue, ForeColor)
         item.BackColor = PortBack
         item.Tag = New Row With {.Host = h, .Port = p}

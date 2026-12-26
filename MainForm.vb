@@ -295,6 +295,34 @@ Public Class MainForm
         netMenu.Items.Add(it)
     End Sub
 
+    ' ------------------------------------------------------------ Detail-Scan
+
+    Private Sub StartDetailScan(h As HostInfo, prof As DetailProfile)
+        Dim nmap = EnsureNmap()
+        If nmap = "" Then Return
+        Dim f As New DetailScanForm(nmap, h, prof)
+        AddHandler f.ResultReady, AddressOf OnDetailResult
+        f.Show(Me)
+    End Sub
+
+    ' Ergebnis eines Detail-Scans in die Liste übernehmen (zusätzliche Ports, Dienstversionen)
+    Private Sub OnDetailResult(result As HostInfo)
+        Dim known As HostInfo = Nothing
+        If live.TryGetValue(result.Ip, known) Then
+            For Each p In result.Ports
+                If Not known.Ports.Any(Function(x) x.Port = p.Port AndAlso x.Protocol = p.Protocol) Then p.FromDetail = True
+            Next
+        Else
+            For Each p In result.Ports
+                p.FromDetail = True
+            Next
+        End If
+        If result.Mac = "" AndAlso known IsNot Nothing Then result.Mac = known.Mac
+        MergeHost(result)
+        lastHosts = list.Hosts
+        SetBusy(cts IsNot Nothing)
+    End Sub
+
     Private Sub ShowAbout()
         Using f As New AboutForm(NmapRunner.FindNmap(settings.NmapPath), latestRelease)
             f.ShowDialog(Me)
@@ -335,6 +363,7 @@ Public Class MainForm
         "Ports      22,80,443 oder 8000-8100 – leer = die 1000 häufigsten Ports (langsamer)" & vbCrLf &
         "Filter     IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
         "Vergleich  grün = neu, rot = nicht mehr erreichbar, orange = geändert, grau = wird noch geprüft" & vbCrLf &
+        "Detail     Rechtsklick auf ein Gerät > Genauer scannen (Strg+D): mehr Ports, Versionen, Skripte, Betriebssystem, UDP" & vbCrLf &
         "Tasten     F1 = Info/Version   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
 
     Private Sub SetupButtonIcons()
@@ -694,9 +723,12 @@ Public Class MainForm
             If existing Is Nothing Then
                 h.Ports.Add(p)
                 h.Ports.Sort(Function(a, b) a.Port.CompareTo(b.Port))
-            ElseIf p.Service <> "" Then
-                existing.Service = p.Service
-                existing.Tunnel = p.Tunnel
+            Else
+                If p.Service <> "" Then
+                    existing.Service = p.Service
+                    existing.Tunnel = p.Tunnel
+                End If
+                If p.Product <> "" Then existing.Product = p.Product
             End If
         Next
         list.RefreshHost(h)
@@ -736,6 +768,11 @@ Public Class MainForm
     Private Sub OnListKeyDown(sender As Object, e As KeyEventArgs)
         Dim r = list.SelectedRow
         If r Is Nothing Then Return
+        If e.Control AndAlso e.KeyCode = Keys.D Then
+            StartDetailScan(r.Host, DetailProfile.All(0))
+            e.Handled = True
+            Return
+        End If
         If e.Control AndAlso e.KeyCode = Keys.C Then
             Clipboard.SetText(r.Host.Ip)
             e.Handled = True
@@ -769,6 +806,18 @@ Public Class MainForm
         AddMenu("Im Browser öffnen (https)", Sub() OpenShell("https://" & h.Ip))
         AddMenu("RDP-Verbindung", Sub() StartProc("mstsc.exe", "/v:" & h.Ip))
         AddMenu("Ping -t", Sub() StartProc("cmd.exe", "/k ping -t " & h.Ip))
+        ctxMenu.Items.Add(New ToolStripSeparator())
+        ' Detail-Scan dieses Hosts
+        Dim detail As New ToolStripMenuItem("Genauer scannen") With {.Image = ButtonIcons.Create(ButtonIcons.Kind.Play, 16)}
+        For Each prof In DetailProfile.All
+            Dim pr = prof
+            Dim di As New ToolStripMenuItem(prof.Name & If(prof.NeedsAdmin AndAlso Not DetailProfile.IsElevated, "  (Admin)", "")) With {
+                .ToolTipText = prof.Hint}
+            If prof Is DetailProfile.All(0) Then di.ShortcutKeyDisplayString = "Strg+D"
+            AddHandler di.Click, Sub() StartDetailScan(h, pr)
+            detail.DropDownItems.Add(di)
+        Next
+        ctxMenu.Items.Add(detail)
         ctxMenu.Items.Add(New ToolStripSeparator())
         AddMenu("Alle aufklappen", Sub() list.ExpandAll(True))
         AddMenu("Alle zuklappen", Sub() list.ExpandAll(False))

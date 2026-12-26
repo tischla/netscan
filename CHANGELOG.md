@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.3.0
+- Detail-Scan eines Geräts (Rechtsklick „Genauer scannen“ oder Strg+D): Top-1000-Ports mit Dienstversionen, alle Ports, Skripte (Webseitentitel, Zertifikate, SMB …), Betriebssystem, UDP-Dienste (SNMP, KNX, BACnet …)
+- Gefundene Ports und Versionen werden in die Liste übernommen; beim Vergleich mit dem letzten Scan zählen sie nicht als Änderung
+
 ## 1.2.2
 - Netzwerk-Auswahl: VPN-Netze nach Client gruppiert (FortiClient, OpenVPN, WireGuard/UniFi, AnyConnect …) mit Adaptername
 
