@@ -248,7 +248,14 @@ Public Class MainForm
             If items.Count = 0 Then Continue For
             If netMenu.Items.Count > 0 Then netMenu.Items.Add(New ToolStripSeparator())
             netMenu.Items.Add(New ToolStripMenuItem(grp.Item2) With {.Enabled = False, .Font = New Font(netMenu.Font, FontStyle.Bold)})
+            Dim lastClient As String = Nothing
             For Each n In items
+                ' bei VPN: Untertitel je Client (FortiClient, OpenVPN, WireGuard …)
+                If grp.Item1 = NetworkInfo.Group.Vpn AndAlso n.VpnClient & n.AdapterName <> lastClient Then
+                    lastClient = n.VpnClient & n.AdapterName
+                    netMenu.Items.Add(New ToolStripMenuItem("  " & n.VpnClient & " – Adapter " & n.AdapterName) With {
+                                      .Enabled = False, .Font = New Font(netMenu.Font, FontStyle.Italic)})
+                End If
                 AddNetItem(n.Label & If(n.AddressCount > 1024, $"  ({n.AddressCount:N0} Adressen!)", ""),
                            n.Cidr, $"{n.AdapterDesc}{vbCrLf}{n.AddressCount:N0} Adressen", mono,
                            If(grp.Item1 = NetworkInfo.Group.Virtual, Color.Gray, SystemColors.ControlText))

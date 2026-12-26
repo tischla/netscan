@@ -25,6 +25,7 @@ Public NotInheritable Class NetworkInfo
         Public Property HasGateway As Boolean
         Public Property Kind As Group
         Public Property Priority As Integer         ' kleiner = wichtiger
+        Public Property VpnClient As String = ""    ' z. B. FortiClient, OpenVPN, WireGuard
 
         Public ReadOnly Property AddressCount As Long
             Get
@@ -34,7 +35,7 @@ Public NotInheritable Class NetworkInfo
 
         Public ReadOnly Property Label As String
             Get
-                Dim t = Cidr.PadRight(20) & AdapterName
+                Dim t = Cidr.PadRight(20) & If(VpnClient <> "", VpnClient & " · ", "") & AdapterName
                 If OwnIp <> "" Then t &= "  (eigene IP " & OwnIp & ")"
                 If HasGateway Then t &= "  ★"
                 Return t
@@ -51,6 +52,7 @@ Public NotInheritable Class NetworkInfo
     Public Shared Function GetNetworks() As List(Of Entry)
         Dim result As New List(Of Entry)
         Dim vpnIfaceIps As New Dictionary(Of String, String)   ' lokale IP des VPN-Adapters -> Adaptername
+        Dim vpnClients As New Dictionary(Of String, String)    ' lokale IP des VPN-Adapters -> Clientname
         Dim allIfaceIps As New Dictionary(Of String, String)
 
         For Each ni In NetworkInterface.GetAllNetworkInterfaces()
@@ -72,13 +74,17 @@ Public NotInheritable Class NetworkInfo
                 If ua.Address.AddressFamily <> AddressFamily.InterNetwork Then Continue For
                 Dim ip = ua.Address.ToString()
                 allIfaceIps(ip) = ni.Name
-                If isVpn Then vpnIfaceIps(ip) = ni.Name
+                If isVpn Then
+                    vpnIfaceIps(ip) = ni.Name
+                    vpnClients(ip) = VpnClientName(ni.Name, ni.Description)
+                End If
                 Dim prefix = PrefixOf(ua)
                 If prefix < 8 OrElse prefix > 30 Then Continue For      ' /32 u. ä. (typisch bei VPN-Adaptern) -> über Routen
                 Dim e As New Entry With {
                     .Cidr = NetworkOf(ua.Address, prefix) & "/" & prefix, .Prefix = prefix, .OwnIp = ip,
                     .AdapterName = ni.Name, .AdapterDesc = ni.Description, .HasGateway = hasGw,
-                    .Kind = If(isVpn, Group.Vpn, If(isVirtual AndAlso Not hasGw, Group.Virtual, Group.Local))}
+                    .Kind = If(isVpn, Group.Vpn, If(isVirtual AndAlso Not hasGw, Group.Virtual, Group.Local)),
+                    .VpnClient = If(isVpn, VpnClientName(ni.Name, ni.Description), "")}
                 Dim prio = 0
                 If Not hasGw Then prio += 10
                 If ip.StartsWith("169.254.") Then prio += 50
@@ -111,14 +117,38 @@ Public NotInheritable Class NetworkInfo
                 If Not vpnIfaceIps.TryGetValue(r.InterfaceIp, adapterName) Then Continue For
                 If known.Contains(r.Cidr) Then Continue For
                 known.Add(r.Cidr)
-                result.Add(New Entry With {.Cidr = r.Cidr, .Prefix = r.Prefix, .AdapterName = adapterName & " (VPN-Route)",
+                result.Add(New Entry With {.Cidr = r.Cidr, .Prefix = r.Prefix, .AdapterName = adapterName,
+                                           .AdapterDesc = "Route über VPN-Adapter " & adapterName & " (" & r.InterfaceIp & ")",
+                                           .VpnClient = vpnClients(r.InterfaceIp),
                                            .Kind = Group.Vpn, .Priority = 20 + r.Metric \ 1000})
             Next
         Catch
             ' route nicht verfügbar -> nur Adapter
         End Try
 
-        Return result.OrderBy(Function(x) x.Kind).ThenBy(Function(x) x.Priority).ThenBy(Function(x) x.Cidr).ToList()
+        ' VPN-Netze nach Client gruppiert, sonst nach Priorität
+        Return result.OrderBy(Function(x) x.Kind).
+                      ThenBy(Function(x) If(x.Kind = Group.Vpn, x.VpnClient & "|" & x.AdapterName, "")).
+                      ThenBy(Function(x) x.Priority).ThenBy(Function(x) x.Cidr).ToList()
+    End Function
+
+    ' Name des VPN-Clients aus Adaptername/-beschreibung (Heuristik)
+    Public Shared Function VpnClientName(name As String, description As String) As String
+        Dim d = (name & " " & description).ToLowerInvariant()
+        If d.Contains("fortinet") OrElse d.Contains("forticlient") Then Return "FortiClient"
+        If d.Contains("openvpn") OrElse d.Contains("tap-windows") OrElse d.Contains("data channel offload") Then Return "OpenVPN"
+        If d.Contains("unifi") OrElse d.Contains("teleport") Then Return "UniFi"
+        If d.Contains("wireguard") Then Return "WireGuard"
+        If d.Contains("wintun") Then Return "OpenVPN/WireGuard"
+        If d.Contains("anyconnect") OrElse d.Contains("cisco") Then Return "Cisco AnyConnect"
+        If d.Contains("pangp") OrElse d.Contains("globalprotect") Then Return "GlobalProtect"
+        If d.Contains("tailscale") Then Return "Tailscale"
+        If d.Contains("zerotier") Then Return "ZeroTier"
+        If d.Contains("juniper") OrElse d.Contains("pulse") OrElse d.Contains("ivanti") Then Return "Ivanti/Pulse"
+        If d.Contains("sonicwall") Then Return "SonicWall"
+        If d.Contains("checkpoint") OrElse d.Contains("check point") Then Return "Check Point"
+        If d.Contains("ppp") OrElse d.Contains("ras async") OrElse d.Contains("wan miniport") Then Return "Windows-VPN"
+        Return "VPN"
     End Function
 
     Private Shared Function PrefixOf(ua As UnicastIPAddressInformation) As Integer

@@ -1,5 +1,8 @@
 # Änderungen
 
+## 1.2.2
+- Netzwerk-Auswahl: VPN-Netze nach Client gruppiert (FortiClient, OpenVPN, WireGuard/UniFi, AnyConnect …) mit Adaptername
+
 ## 1.2.1
 - Netzwerk-Auswahl: Hängen mehrere Adapter (z. B. LAN und WLAN) im selben Netz, stehen beide in der Zeile
 
