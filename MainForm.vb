@@ -26,7 +26,8 @@ Public Class MainForm
     Private ReadOnly btnCancel As New Button With {.Text = "Abbrechen", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnCopy As New Button With {.Text = "Liste kopieren", .AutoSize = True, .Enabled = False}
     Private ReadOnly btnReport As New Button With {.Text = "Bericht …", .AutoSize = True, .Enabled = False}
-    Private ReadOnly btnSaveXml As New Button With {.Text = "XML speichern …", .AutoSize = True, .Enabled = False}
+    Private ReadOnly btnFile As New Button With {.Text = "Datei ▾", .AutoSize = True}
+    Private ReadOnly fileMenu As New ContextMenuStrip()
     Private ReadOnly chkAdvanced As New CheckBox With {.Text = "Erweitert", .AutoSize = True, .Appearance = Appearance.Button}
     Private ReadOnly chkHelp As New CheckBox With {.Text = "Hilfe", .AutoSize = True, .Appearance = Appearance.Button}
     Private ReadOnly lblHelp As New Label With {.Dock = DockStyle.Top, .AutoSize = True, .Visible = False,
@@ -76,7 +77,7 @@ Public Class MainForm
                                               MkLabel("   Filter:"), txtFilter, lblFilterCount})
 
         Dim row2 As New FlowLayoutPanel With {.Dock = DockStyle.Top, .AutoSize = True, .Padding = New Padding(4, 0, 4, 2)}
-        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, chkCompare, btnScan, btnCancel, btnCopy, btnReport, btnSaveXml, chkAdvanced, chkHelp})
+        row2.Controls.AddRange(New Control() {chkDns, chkNetBios, chkCompare, btnScan, btnCancel, btnCopy, btnReport, btnFile, chkAdvanced, chkHelp})
 
         Dim advRow As New FlowLayoutPanel With {.AutoSize = True, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
         advRow.Controls.AddRange(New Control() {MkLabel("nmap-Optionen:"), txtExtra, MkLabel("   nmap:"), lblNmap, btnNmapPath})
@@ -166,7 +167,7 @@ Public Class MainForm
         AddHandler btnCancel.Click, Sub() cts?.Cancel()
         AddHandler btnCopy.Click, AddressOf OnCopy
         AddHandler btnReport.Click, AddressOf OnReport
-        AddHandler btnSaveXml.Click, AddressOf OnSaveXml
+        AddHandler btnFile.Click, AddressOf OnFileClick
         AddHandler chkAdvanced.CheckedChanged, Sub() pnlAdvanced.Visible = chkAdvanced.Checked
         AddHandler chkHelp.CheckedChanged, Sub()
                                                lblHelp.Height = TextRenderer.MeasureText(lblHelp.Text, lblHelp.Font).Height +
@@ -187,6 +188,19 @@ Public Class MainForm
     End Sub
 
     Private Sub OnInputKeyDown(sender As Object, e As KeyEventArgs)
+        ' Umschalt+Entf in der aufgeklappten Verlaufsliste: Eintrag entfernen (wie im Browser)
+        If sender Is cboTarget AndAlso e.KeyCode = Keys.Delete AndAlso e.Shift AndAlso cboTarget.DroppedDown AndAlso
+           cboTarget.SelectedIndex >= 0 Then
+            Dim entry = CStr(cboTarget.SelectedItem)
+            settings.History.RemoveAll(Function(x) String.Equals(x, entry, StringComparison.OrdinalIgnoreCase))
+            Dim idx = cboTarget.SelectedIndex
+            cboTarget.Items.RemoveAt(idx)
+            If cboTarget.Items.Count > 0 Then cboTarget.SelectedIndex = Math.Min(idx, cboTarget.Items.Count - 1)
+            settings.Save()
+            e.SuppressKeyPress = True
+            e.Handled = True
+            Return
+        End If
         If e.KeyCode = Keys.Enter Then
             If sender Is cboTarget AndAlso cboTarget.DroppedDown Then Return
             e.SuppressKeyPress = True
@@ -209,6 +223,16 @@ Public Class MainForm
     End Sub
 
     Private Sub OnFormKeyDown(sender As Object, e As KeyEventArgs)
+        If e.Control AndAlso e.KeyCode = Keys.S AndAlso cts Is Nothing Then
+            SaveScan()
+            e.SuppressKeyPress = True
+            Return
+        End If
+        If e.Control AndAlso e.KeyCode = Keys.O AndAlso cts Is Nothing Then
+            OpenScan(compare:=False)
+            e.SuppressKeyPress = True
+            Return
+        End If
         If e.KeyCode = Keys.F1 Then
             ShowAbout()
             e.SuppressKeyPress = True
@@ -275,6 +299,10 @@ Public Class MainForm
         AddHandler prefill.CheckedChanged, Sub() settings.PrefillNetwork = prefill.Checked
         netMenu.Items.Add(prefill)
         netMenu.Items.Add(New ToolStripMenuItem("Strg+Klick: Netz zum Bereich hinzufügen") With {.Enabled = False})
+        netMenu.Items.Add(New ToolStripSeparator())
+        Dim hist As New ToolStripMenuItem("Verlauf bearbeiten …")
+        AddHandler hist.Click, Sub() EditHistory()
+        netMenu.Items.Add(hist)
         netMenu.Show(btnNetworks, New Point(0, btnNetworks.Height))
     End Sub
 
@@ -353,7 +381,7 @@ Public Class MainForm
     End Sub
 
     Private Const HelpText As String =
-        "Bereich – Beispiele   (Schaltfläche ""Netzwerke"" listet die Netze dieses PCs)" & vbCrLf &
+        "Bereich – Beispiele   (Schaltfläche ""Netzwerke"" listet die Netze dieses PCs; Kommentar nach # möglich)" & vbCrLf &
         "  10.1.1.0/24                ganzes Netz (256 Adressen)" & vbCrLf &
         "  10.1.1.1-50                Adressen 1 bis 50" & vbCrLf &
         "  10.1.1-3.1-254             Netze 10.1.1.x bis 10.1.3.x" & vbCrLf &
@@ -364,6 +392,8 @@ Public Class MainForm
         "Filter     IP, Name, MAC (auch ohne : oder mit -), Hersteller, Typ, Port, Dienst – mehrere Begriffe = alle müssen passen" & vbCrLf &
         "Vergleich  grün = neu, rot = nicht mehr erreichbar, orange = geändert, grau = wird noch geprüft" & vbCrLf &
         "Detail     Rechtsklick auf ein Gerät > Genauer scannen (Strg+D): mehr Ports, Versionen, Skripte, Betriebssystem, UDP" & vbCrLf &
+        "Verlauf    Umschalt+Entf in der Auswahlliste entfernt einen Eintrag; Bearbeiten über Datei > Verlauf bearbeiten" & vbCrLf &
+        "Datei      Strg+S = Scan speichern, Strg+O = öffnen; ""Mit gespeichertem Scan vergleichen"" zeigt Unterschiede" & vbCrLf &
         "Tasten     F1 = Info/Version   Enter = Scan starten   Esc = Scan abbrechen   Strg+F = Filter   Pfeil rechts/links = auf-/zuklappen"
 
     Private Sub SetupButtonIcons()
@@ -381,7 +411,7 @@ Public Class MainForm
         setIcon(btnCancel, ButtonIcons.Kind.Stop)
         setIcon(btnCopy, ButtonIcons.Kind.Copy)
         setIcon(btnReport, ButtonIcons.Kind.Report)
-        setIcon(btnSaveXml, ButtonIcons.Kind.Save)
+        setIcon(btnFile, ButtonIcons.Kind.Save)
         setIcon(chkAdvanced, ButtonIcons.Kind.Settings)
         setIcon(chkHelp, ButtonIcons.Kind.Help)
         setIcon(btnNmapPath, ButtonIcons.Kind.Folder)
@@ -567,9 +597,9 @@ Public Class MainForm
                 Dim nGone = prevSnapshot.Keys.Where(Function(ip) Not live.ContainsKey(ip)).Count()
                 scanSummary &= $"  –  Vergleich: {nNew} neu, {nGone} nicht mehr erreichbar, {nChanged} geändert"
             End If
-            If res.StdErr.Trim() <> "" Then
-                scanHint = "   (nmap-Hinweis: " & res.StdErr.Trim().Split({vbLf}, StringSplitOptions.None)(0).Trim() & ")"
-            End If
+            Dim hint = NmapRunner.RelevantStdErr(res.StdErr)
+            If hint <> "" Then scanHint = "   (nmap-Hinweis: " & hint & ")"
+            lastPortsSpec = ports
         Catch ex As Exception
             lblStatus.Text = "Fehler."
             MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -586,7 +616,7 @@ Public Class MainForm
         btnCancel.Enabled = busy
         btnCopy.Enabled = Not busy AndAlso lastHosts.Count > 0
         btnReport.Enabled = Not busy AndAlso lastHosts.Count > 0
-        btnSaveXml.Enabled = Not busy AndAlso lastXml <> ""
+        btnFile.Enabled = Not busy
         progBar.Visible = busy
     End Sub
 
@@ -907,6 +937,119 @@ Public Class MainForm
         Catch ex As Exception
             MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
+    End Sub
+
+    ' ------------------------------------------------------------ Datei: Scan speichern / öffnen / vergleichen
+
+    Private Sub OnFileClick(sender As Object, e As EventArgs)
+        fileMenu.Items.Clear()
+        Dim hasData = list.Hosts.Count > 0
+        Dim add = Sub(text As String, keys As String, enabled As Boolean, action As Action)
+                      Dim it As New ToolStripMenuItem(text) With {.ShortcutKeyDisplayString = keys, .Enabled = enabled}
+                      AddHandler it.Click, Sub() action()
+                      fileMenu.Items.Add(it)
+                  End Sub
+        add("Scan speichern …", "Strg+S", hasData, Sub() SaveScan())
+        add("Scan öffnen …", "Strg+O", True, Sub() OpenScan(compare:=False))
+        add("Mit gespeichertem Scan vergleichen …", "", hasData, Sub() OpenScan(compare:=True))
+        fileMenu.Items.Add(New ToolStripSeparator())
+        add("nmap-XML speichern …", "", lastXml <> "" AndAlso File.Exists(lastXml), Sub() OnSaveXml(Me, EventArgs.Empty))
+        fileMenu.Items.Add(New ToolStripSeparator())
+        add("Verlauf der Bereiche bearbeiten …", "", True, Sub() EditHistory())
+        fileMenu.Show(btnFile, New Point(0, btnFile.Height))
+    End Sub
+
+    Private Sub SaveScan()
+        Dim hosts = list.Hosts.Where(Function(h) h.Change <> ChangeState.Gone).ToList()
+        If hosts.Count = 0 Then Return
+        Dim safeTarget = String.Join("_", NmapRunner.NormalizeTarget(lastTarget).Split(" "c).Take(2)).Replace("/", "-").Replace(":", "-")
+        Using dlg As New SaveFileDialog With {.Filter = ScanFile.FileFilter, .DefaultExt = "netscan",
+                                              .FileName = $"NetScan_{safeTarget}_{lastScanTime:yyyyMMdd_HHmm}.netscan"}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            Try
+                Dim f As New ScanFile With {.Target = lastTarget, .Ports = If(lastPortsSpec, txtPorts.Text.Replace(" ", "")),
+                                            .Command = lastCmd, .ScanTime = lastScanTime, .Hosts = hosts}
+                f.Save(dlg.FileName)
+                lblStatus.Text = $"Scan gespeichert: {Path.GetFileName(dlg.FileName)} ({hosts.Count} Hosts)"
+            Catch ex As Exception
+                MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Using
+    End Sub
+
+    ''' <summary>
+    ''' Gespeicherten Scan laden. compare=False: anzeigen wie nach einem Scan (der nächste Scan mit "Vergleichen" vergleicht dagegen).
+    ''' compare=True: aktuelle Liste = älterer Stand, Datei = neuerer Stand; Unterschiede markieren.
+    ''' </summary>
+    Private Sub OpenScan(compare As Boolean)
+        If cts IsNot Nothing Then Return
+        Dim f As ScanFile
+        Dim fileName As String
+        Using dlg As New OpenFileDialog With {.Filter = ScanFile.FileFilter,
+                                              .Title = If(compare, "Gespeicherten Scan zum Vergleich öffnen", "Scan öffnen")}
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then Return
+            fileName = dlg.FileName
+            Try
+                f = ScanFile.Load(fileName)
+            Catch ex As Exception
+                MessageBox.Show(Me, "Datei konnte nicht gelesen werden: " & ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
+                Return
+            End Try
+        End Using
+
+        ' Vergleichsbasis = aktuell angezeigter Stand
+        prevSnapshot = Nothing
+        If compare Then
+            prevSnapshot = New Dictionary(Of String, HostInfo)
+            For Each ph In list.Hosts
+                If ph.Change <> ChangeState.Gone Then prevSnapshot(ph.Ip) = ph.Clone()
+            Next
+            comparePorts = (f.Ports = If(lastPortsSpec, f.Ports))
+        End If
+        Dim oldTime = lastScanTime
+
+        list.ClearHosts()
+        live.Clear()
+        resolveNames = False
+        scanId += 1
+        pendingNames = 0
+        namesFound = 0
+        scanHint = ""
+        For Each h In f.Hosts
+            MergeHost(h)
+        Next
+        If compare Then FinishCompare(cancelled:=False)
+
+        lastHosts = list.Hosts
+        lastTarget = f.Target
+        lastCmd = f.Command
+        lastScanTime = f.ScanTime
+        lastPortsSpec = f.Ports
+        lastXml = ""
+        If f.Target <> "" Then cboTarget.Text = f.Target
+        If f.Ports <> "" Then txtPorts.Text = f.Ports
+
+        scanSummary = $"Geöffnet: {Path.GetFileName(fileName)} – Scan vom {f.ScanTime:dd.MM.yyyy HH:mm} – {f.Hosts.Count} Hosts"
+        If compare AndAlso prevSnapshot IsNot Nothing Then
+            Dim nNew = live.Values.Where(Function(x) x.Change = ChangeState.New).Count()
+            Dim nChanged = live.Values.Where(Function(x) x.Change = ChangeState.Changed).Count()
+            Dim nGone = prevSnapshot.Keys.Where(Function(ip) Not live.ContainsKey(ip)).Count()
+            scanSummary &= $"  –  Vergleich mit Stand vom {oldTime:dd.MM.yyyy HH:mm}: {nNew} neu, {nGone} nicht mehr vorhanden, {nChanged} geändert"
+            If Not comparePorts Then scanSummary &= " (Ports nicht verglichen: andere Portliste)"
+        End If
+        SetBusy(False)
+        UpdateStatus()
+    End Sub
+
+    Private Sub EditHistory()
+        Using f As New HistoryForm(settings.History)
+            If f.ShowDialog(Me) <> DialogResult.OK Then Return
+            settings.History = f.Entries.Take(AppSettings.MaxHistory * 3).ToList()
+            settings.Save()
+            Dim typed = cboTarget.Text
+            LoadHistory()
+            cboTarget.Text = typed
+        End Using
     End Sub
 
     Private Sub OnSaveXml(sender As Object, e As EventArgs)

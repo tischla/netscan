@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.4.0
+- Datei-Menü: Scan speichern (Strg+S) und öffnen (Strg+O) als .netscan-Datei
+- „Mit gespeichertem Scan vergleichen“: Unterschiede zwischen angezeigtem Stand und Datei markieren (neu, nicht mehr vorhanden, geändert)
+- Verlauf bearbeiten (Datei- und Netzwerke-Menü): Einträge löschen, ändern, Kommentare nach #, Import/Export; Umschalt+Entf in der Auswahlliste entfernt einen Eintrag
+- Harmlose nmap-Meldungen (z. B. „OpenSSL legacy provider failed to load“) werden nicht mehr in der Statuszeile angezeigt
+
 ## 1.3.0
 - Detail-Scan eines Geräts (Rechtsklick „Genauer scannen“ oder Strg+D): Top-1000-Ports mit Dienstversionen, alle Ports, Skripte (Webseitentitel, Zertifikate, SMB …), Betriebssystem, UDP-Dienste (SNMP, KNX, BACnet …)
 - Gefundene Ports und Versionen werden in die Liste übernommen; beim Vergleich mit dem letzten Scan zählen sie nicht als Änderung

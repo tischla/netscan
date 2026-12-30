@@ -201,14 +201,35 @@ Public NotInheritable Class NmapRunner
         Return ""
     End Function
 
+    ' Bekannte, harmlose nmap-Meldungen (z. B. fehlender OpenSSL-Legacy-Provider im Windows-Paket von nmap)
+    Private Shared ReadOnly HarmlessStderr As String() = {
+        "OpenSSL legacy provider failed to load",
+        "giving up on port because retransmission cap hit",
+        "RTTVAR has grown"}
+
+    ''' <summary>Erste relevante Zeile aus der nmap-Fehlerausgabe, harmlose Meldungen ausgeblendet ("" = nichts).</summary>
+    Public Shared Function RelevantStdErr(stdErr As String) As String
+        For Each l In If(stdErr, "").Replace(vbCr, "").Split(ChrW(10))
+            Dim t = l.Trim()
+            If t = "" Then Continue For
+            If HarmlessStderr.Any(Function(h) t.IndexOf(h, StringComparison.OrdinalIgnoreCase) >= 0) Then Continue For
+            Return t
+        Next
+        Return ""
+    End Function
+
     Public Shared Function PortsValid(ports As String) As Boolean
         Return ports = "" OrElse Regex.IsMatch(ports, "^[0-9TU:,\-]+$")
     End Function
 
     ' Mehrere Bereiche: durch Leerzeichen, Zeilenumbruch, ";" oder ", " getrennt.
     ' Ein Komma ohne Leerzeichen bleibt (nmap-Schreibweise 10.1.1.1,5,9).
+    ' Kommentar nach # wird ignoriert ("172.20.32.0/24  # Kunde Muster").
     Public Shared Function NormalizeTarget(target As String) As String
-        Dim t = If(target, "").Replace(";", " ")
+        Dim t = If(target, "")
+        Dim hash = t.IndexOf("#"c)
+        If hash >= 0 Then t = t.Substring(0, hash)
+        t = t.Replace(";", " ")
         t = Regex.Replace(t, ",\s+", " ")
         t = Regex.Replace(t, "\s+", " ")
         Return t.Trim().Trim(","c).Trim()

@@ -19,7 +19,13 @@ Public Class AppSettings
 
     Public Sub AddHistory(target As String)
         If String.IsNullOrWhiteSpace(target) Then Return
-        History.RemoveAll(Function(x) String.Equals(x, target, StringComparison.OrdinalIgnoreCase))
+        ' gleicher Bereich schon vorhanden (evtl. mit Kommentar)? Dann diesen Eintrag nach oben holen
+        Dim norm = NmapRunner.NormalizeTarget(target)
+        If Not target.Contains("#") Then
+            Dim existing = History.FirstOrDefault(Function(x) NmapRunner.NormalizeTarget(x) = norm)
+            If existing IsNot Nothing Then target = existing
+        End If
+        History.RemoveAll(Function(x) NmapRunner.NormalizeTarget(x) = norm)
         History.Insert(0, target)
         If History.Count > MaxHistory Then History.RemoveRange(MaxHistory, History.Count - MaxHistory)
     End Sub

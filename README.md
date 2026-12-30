@@ -48,6 +48,10 @@ Rechtsklick auf einen Host: http/https/RDP auch ohne erkannten Port, `ping -t`, 
   orange = Ports/MAC geändert (Spalte „Änderung“). Nur Adressen im neuen Bereich; Ports nur bei gleicher Portliste.
 - **Info / Version (F1 oder Klick auf die Version rechts unten):** Version, nmap-Version, Änderungen, Link zu GitHub.
   Beim Start wird geprüft, ob auf GitHub eine neuere Version liegt (abschaltbar: `CheckUpdates=0` in der settings.ini).
+- **Datei ▾:** Scan speichern (Strg+S) und öffnen (Strg+O) als `.netscan`-Datei; „Mit gespeichertem Scan vergleichen“
+  markiert die Unterschiede zwischen angezeigtem Stand und Datei. Ein geöffneter Scan dient auch als Basis für „Vergleichen“.
+- **Verlauf bearbeiten:** über Datei oder Netzwerke ▾ – Einträge löschen/ändern, Kommentare nach `#`, Import/Export.
+  Umschalt+Entf in der aufgeklappten Auswahlliste entfernt einen Eintrag direkt.
 - **Bericht:** HTML-Bericht im Browser, drucken oder als PDF speichern.
 
 ## nmap finden

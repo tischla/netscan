@@ -182,7 +182,11 @@ Public Class DetailScanForm
         Dim exited As New TaskCompletionSource(Of Boolean)()
         proc = New Process With {.StartInfo = psi, .EnableRaisingEvents = True}
         AddHandler proc.OutputDataReceived, Sub(s, e) If e.Data IsNot Nothing Then DirectCast(prog, IProgress(Of String)).Report(e.Data)
-        AddHandler proc.ErrorDataReceived, Sub(s, e) If e.Data IsNot Nothing Then DirectCast(prog, IProgress(Of String)).Report("! " & e.Data)
+        AddHandler proc.ErrorDataReceived, Sub(s, e)
+                                               If e.Data IsNot Nothing AndAlso NmapRunner.RelevantStdErr(e.Data) <> "" Then
+                                                   DirectCast(prog, IProgress(Of String)).Report("! " & e.Data)
+                                               End If
+                                           End Sub
         AddHandler proc.Exited, Sub(s, e) exited.TrySetResult(True)
         proc.Start()
         proc.BeginOutputReadLine()
